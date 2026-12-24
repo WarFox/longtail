@@ -1,9 +1,10 @@
 // Longtail's leaderboard. The page itself is served from web/ as static assets.
 //   POST /api/run    -> { run }          a signed start time, taken when a flight begins
-//   POST /api/score  { run, player, name, score, gems, chain } -> board
+//   POST /api/score  { run, player, name, score, gems, chain, day } -> board
+//                    `day` is set for a daily flight: days since 1970, UTC
 //   POST /api/name   { player, name }    -> board
 //   POST /api/board  { player }          -> board
-// board = { today: [row], all: [row], rank }, row = { name, score, me }
+// board = { daily: { rows, rank }, endless: { rows, rank } }, row = { name, score, me }
 const json = (data, status = 200) => Response.json(data, { status, headers: { 'cache-control': 'no-store' } });
 const bad = (error, status = 400) => json({ error }, status);
 const enc = new TextEncoder();
@@ -25,15 +26,16 @@ function cleanName(n) {
 }
 const whole = (n, max) => Number.isInteger(n) && n >= 0 && n <= max;
 
+const DAY = 864e5, dayOf = t => Math.floor(t / DAY);
 async function board(env, player) {
-  const midnight = new Date().setUTCHours(0, 0, 0, 0);
-  // One row per player: SQLite takes `name` from the row that holds the MAX.
-  const q = since => env.DB.prepare('SELECT player, name, MAX(score) AS score FROM runs WHERE at >= ? GROUP BY player ORDER BY score DESC, at LIMIT ?').bind(since, TOP);
-  const [today, all, rank] = await env.DB.batch([q(midnight), q(0),
-    env.DB.prepare('SELECT 1 + COUNT(DISTINCT player) AS rank, (SELECT MAX(score) FROM runs WHERE player = ?1) AS best FROM runs WHERE score > (SELECT MAX(score) FROM runs WHERE player = ?1)').bind(player || '')]);
-  const rows = r => r.results.map(x => ({ name: x.name, score: x.score, me: x.player === player }));
-  const mine = rank.results[0];
-  return { today: rows(today), all: rows(all), rank: mine.best === null ? null : mine.rank };
+  const today = dayOf(Date.now()), me = player || '';
+  // `daily IS ?` matches NULL too, so one query serves both boards. One row per player: SQLite
+  // takes `name` from the row that holds the MAX.
+  const top = day => env.DB.prepare('SELECT player, name, MAX(score) AS score FROM runs WHERE daily IS ? GROUP BY player ORDER BY score DESC, at LIMIT ?').bind(day, TOP);
+  const place = day => env.DB.prepare('WITH mine AS (SELECT MAX(score) AS best FROM runs WHERE player = ?1 AND daily IS ?2) SELECT best, (SELECT 1 + COUNT(DISTINCT player) FROM runs WHERE daily IS ?2 AND score > best) AS rank FROM mine').bind(me, day);
+  const [a, b, c, d] = (await env.DB.batch([top(today), place(today), top(null), place(null)])).map(r => r.results);
+  const one = (rows, [p]) => ({ rows: rows.map(x => ({ name: x.name, score: x.score, me: x.player === player })), rank: p.best === null ? null : p.rank });
+  return { daily: one(a, b), endless: one(c, d) };
 }
 
 async function api(req, env, path) {
@@ -59,11 +61,13 @@ async function api(req, env, path) {
   const ms = Date.now() - t;
   if (ms > MAX_AGE) return bad('that flight is too old', 403);
   if (!whole(b.score, 1e8) || !whole(b.gems, 1e6) || !whole(b.chain, 1e6)) return bad('bad score');
+  const day = b.day ?? null;
+  if (day !== null && day !== dayOf(+t)) return bad("That daily flight is over. Today's is a new course.", 409);
   // No flight can earn faster than this. The best measured run makes about 520 points a second.
   const s = ms / 1000;
   if (b.score > 500 + s * 1000 || b.gems > 10 + s * 8 || b.chain > 20 + s * 12) return bad("That score came in faster than a dragon can fly, so it wasn't saved.", 403);
   await env.DB.batch([
-    env.DB.prepare('INSERT OR IGNORE INTO runs (id, player, name, score, gems, chain, at) VALUES (?, ?, ?, ?, ?, ?, ?)').bind(id, player, name, b.score, b.gems, b.chain, Date.now()),
+    env.DB.prepare('INSERT OR IGNORE INTO runs (id, player, name, score, gems, chain, at, daily) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').bind(id, player, name, b.score, b.gems, b.chain, Date.now(), day),
     env.DB.prepare('UPDATE runs SET name = ? WHERE player = ?').bind(name, player)]);
   return json(await board(env, player));
 }

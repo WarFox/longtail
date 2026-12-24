@@ -15,6 +15,12 @@ pub const E_GEM: u32 = 1
 pub const E_RING: u32 = 2
 pub const E_THORN: u32 = 3
 pub const E_PILLAR: u32 = 4
+pub const E_ROCK: u32 = 5
+
+/// Metres of river per world, and the two worlds with rules of their own.
+pub const WORLD: f32 = 800.0
+pub const EMBER: u32 = 3
+pub const AURORA: u32 = 4
 
 /// What the host hears about: `(kind, value)` pairs in `Game.ev`.
 pub const EV_GEM: u32 = 1
@@ -35,7 +41,7 @@ pub struct Ent { kind: u32, used: u32, x: f32, y: f32, z: f32, r: f32, phase: f3
 @derive(Copy)
 pub struct Part { x: f32, y: f32, z: f32, vx: f32, vy: f32, vz: f32, life: f32, max: f32, size: f32, hue: f32, fall: f32 }
 
-/// The whole game in one flat block. The host reads the first 24 slots for the HUD.
+/// The whole game in one flat block. Hosts never read it: they use `lt_state` and `lt_events`.
 @repr(C)
 pub struct Game {
     state: u32
@@ -84,6 +90,10 @@ pub struct Game {
     pcur: u32
     hist_i: u32
     spray: f32
+    seed: u32
+    crng: u32
+    lamp: f32
+    daily: u32
     ents: [Ent; 256]
     parts: [Part; 640]
     hx: [f32; 512]
@@ -115,6 +125,21 @@ fn rnd(mut g: Game) -> f32 {
 }
 fn rnds(mut g: Game) -> f32 { rnd(mut g) * 2.0 - 1.0 }
 
+/// Course numbers. They restart from the seed at every pattern, so nothing a player does can
+/// change what comes next: everyone with the same seed flies the same course.
+@overflow(wrap)
+fn crnd(mut g: Game) -> f32 {
+    g.crng = g.crng * 1664525 + 1013904223
+    (hash_u(g.crng) >> 8).to_f32() / 16777216.0
+}
+fn crnds(mut g: Game) -> f32 { crnd(mut g) * 2.0 - 1.0 }
+@overflow(wrap)
+fn pattern_seed(seed: u32, pats: u32) -> u32 { hash_u(seed ^ (pats * 2654435769)) }
+
+/// Cruising speed that far into a flight.
+fn cruise(dist: f32) -> f32 { 24.0 + 17.0 * sat(dist / 6000.0) }
+pub fn world_at(z: f32) -> u32 { floorf(z / WORLD).to_u32() % 5 }
+
 fn emit(mut g: Game, kind: u32, value: f32) {
     if g.evn >= 16 { return }
     let i = (g.evn * 2).to_u64()
@@ -126,7 +151,7 @@ fn emit(mut g: Game, kind: u32, value: f32) {
 fn spawn(mut g: Game, kind: u32, x: f32, y: f32, z: f32, r: f32, sweep: f32) {
     let i = (g.ecur % 256).to_u64()
     g.ecur += 1
-    let phase = rnd(mut g)
+    let phase = crnd(mut g)
     g.ents[i] = Ent { kind, used: 0, x, y, z, r, phase, sweep }
 }
 
@@ -149,13 +174,21 @@ fn puff(mut g: Game, x: f32, y: f32, z: f32, n: u64, power: f32, h: f32, spread:
     }
 }
 
-/// Clears the run. `state` is `TITLE` for the attract flight, `PLAY` for a real one.
+/// Clears the run. `state` is `TITLE` for the attract flight, `PLAY` for a real one. With `daily`
+/// set, everyone who uses this seed gets exactly the same course.
 @export("lt_reset")
-pub fn lt_reset(mut gs: [Game], seed: u32, state: u32) { reset(mut gs[0], seed, state) }
+pub fn lt_reset(mut gs: [Game], seed: u32, state: u32, daily: u32) {
+    gs[0].daily = daily
+    reset(mut gs[0], seed, state)
+}
 
 fn reset(mut g: Game, seed: u32, state: u32) {
     let keep = g.state == TITLE && state == PLAY && g.dist > 1.0
     g.rng = seed
+    g.seed = seed
+    g.boost = 0.0
+    g.spin = 0.0
+    g.lamp = 1.0
     g.score = 0.0
     g.tail = 0.5
     g.meter = 0.0
@@ -197,10 +230,14 @@ fn reset(mut g: Game, seed: u32, state: u32) {
     for i in 0..NENT { g.ents[i].kind = E_NONE }
 }
 
-/// Carries on a flight saved by the host: `k` is score, distance, tail, meter, gems, longest chain.
+/// Carries on a flight saved by the host: `k` is score, distance, tail, meter, gems, longest chain,
+/// patterns laid so far.
 /// Only totals are saved, so a flight survives an update that changes how `Game` is laid out.
 @export("lt_resume")
-pub fn lt_resume(mut gs: [Game], seed: u32, k: [f32]) { resume(mut gs[0], seed, k) }
+pub fn lt_resume(mut gs: [Game], seed: u32, daily: u32, k: [f32]) {
+    gs[0].daily = daily
+    resume(mut gs[0], seed, k)
+}
 
 fn resume(mut g: Game, seed: u32, k: [f32]) {
     reset(mut g, seed, PLAY)
@@ -211,47 +248,50 @@ fn resume(mut g: Game, seed: u32, k: [f32]) {
     g.gems = clampf(k[4], 0.0, 1000000.0).to_u32()
     g.best_combo = clampf(k[5], 0.0, 1000000.0).to_u32()
     g.tail_vis = g.tail
-    g.biome = g.dist / 620.0
-    g.speed = 24.0 + 17.0 * sat(g.dist / 6000.0)
+    g.biome = g.dist / WORLD
+    g.speed = cruise(g.dist)
     g.hist_i = (g.dist * HSTEP).to_u32()
     for i in 0..NHIST { g.hx[i] = g.px; g.hy[i] = g.py }
     // Clear air and a moment's protection to find your bearings.
     g.next_z = g.dist + 90.0
     g.inv = 3.0
-    g.pats = 6
+    g.pats = clampf(k[6], 2.0, 1000000.0).to_u32()
 }
 
 fn lane_to(mut g: Game, reach: f32) {
     let r = g.range
-    let x = g.lane_x + rnds(mut g) * reach
-    if x > r * 0.8 { x = r * 0.8 - rnd(mut g) * r * 0.6 }
-    if x < 0.0 - r * 0.8 { x = rnd(mut g) * r * 0.6 - r * 0.8 }
+    let x = g.lane_x + crnds(mut g) * reach
+    if x > r * 0.8 { x = r * 0.8 - crnd(mut g) * r * 0.6 }
+    if x < 0.0 - r * 0.8 { x = crnd(mut g) * r * 0.6 - r * 0.8 }
     g.lane_x = x
-    g.lane_y = clampf(g.lane_y + rnds(mut g) * reach * 0.7, 2.2, 8.6)
+    g.lane_y = clampf(g.lane_y + crnds(mut g) * reach * 0.7, 2.2, 8.6)
 }
 
 /// Lays the next stretch of course. One step is one eighth note at the current speed, and the
 /// first step is moved onto the beat, so gems arrive in time with the music.
 fn lay(mut g: Game) {
-    let sp = g.speed * 0.25
+    g.crng = pattern_seed(g.seed, g.pats)
+    let sp = cruise(g.next_z) * 0.25
     let eta = g.music + (g.next_z - g.dist) / g.speed
-    g.next_z += (1.0 - fract(eta * 2.0)) * 0.5 * g.speed
-    let hard = sat(g.dist / 3200.0)
+    // The daily course can't move to suit one player's music.
+    if g.daily == 0 { g.next_z += (1.0 - fract(eta * 2.0)) * 0.5 * g.speed }
+    let hard = sat(g.next_z / 3200.0)
     let z = g.next_z
     let r = g.range
     let kind: u32 = 0
     if g.pats >= 2 {
-        kind = (rnd(mut g) * 7.0).to_u32()
+        kind = (crnd(mut g) * 7.0).to_u32()
         if g.pats % 5 == 2 { kind = 1 }
     }
     if g.pats == 1 { kind = 1 }
+    if world_at(g.next_z) == EMBER && crnd(mut g) < 0.6 { kind = 7 }
     let steps: f32 = 12.0
     let x0 = g.lane_x
     let y0 = g.lane_y
     if kind == 0 {
         // A corkscrew of gems.
-        let ph = rnd(mut g)
-        let turn = if rnd(mut g) < 0.5 { 1.0 } else { -1.0 }
+        let ph = crnd(mut g)
+        let turn = if crnd(mut g) < 0.5 { 1.0 } else { -1.0 }
         for i in 0..14 {
             let k = i.to_f32() / 14.0
             let e = sat(k * 4.0)
@@ -285,19 +325,34 @@ fn lay(mut g: Game) {
             let lx = g.lane_x
             let ly = g.lane_y
             spawn(mut g, E_GEM, lx, ly, at, 0.8, 0.0)
-            let many: u64 = if rnd(mut g) < hard { 2 } else { 1 }
+            let many: u64 = if crnd(mut g) < hard { 2 } else { 1 }
             for _j in 0..many {
-                let a = rnd(mut g)
-                let d = 3.9 + 2.6 * rnd(mut g) - hard * 0.5
+                let a = crnd(mut g)
+                let d = 3.9 + 2.6 * crnd(mut g) - hard * 0.5
                 let x = lx + cost(a) * d
                 let y = ly + sint(a) * d
-                if y > 0.8 && y < 10.5 { spawn(mut g, E_THORN, x, y, at, 1.05 + 0.4 * rnd(mut g), 0.0) }
+                if y > 0.8 && y < 10.5 { spawn(mut g, E_THORN, x, y, at, 1.05 + 0.4 * crnd(mut g), 0.0) }
             }
+        }
+    }
+    if kind == 7 {
+        // Ember Hills: rocks fall out of the sky. A ring on the water shows where each will land.
+        for i in 0..12 {
+            if i % 3 == 0 { lane_to(mut g, r * 0.6) }
+            let at = z + sp * i.to_f32()
+            let lx = g.lane_x
+            let ly = g.lane_y
+            spawn(mut g, E_GEM, lx, ly, at, 0.8, 0.0)
+            let side = if crnd(mut g) < 0.5 { 1.0 } else { -1.0 }
+            let gap = 3.7 + 2.4 * crnd(mut g)
+            let y = clampf(ly + crnds(mut g) * 1.5, 2.0, 8.0)
+            let lean = crnds(mut g)
+            if i % 2 == 1 || hard > 0.5 { spawn(mut g, E_ROCK, lx + side * gap, y, at, 1.25, lean) }
         }
     }
     if kind == 3 {
         // Slalom between pillars that rise out of the river.
-        let side = if rnd(mut g) < 0.5 { 1.0 } else { -1.0 }
+        let side = if crnd(mut g) < 0.5 { 1.0 } else { -1.0 }
         for i in 0..5 {
             let at = z + sp * (i.to_f32() * 3.0)
             let px = side * r * 0.3
@@ -306,7 +361,7 @@ fn lay(mut g: Game) {
             for k in 0..3 {
                 let h = (k.to_f32() - 1.0) * 0.5
                 let gx = px - side * 3.6
-                g.lane_y = clampf(g.lane_y + rnds(mut g) * 0.9, 2.4, 7.0)
+                g.lane_y = clampf(g.lane_y + crnds(mut g) * 0.9, 2.4, 7.0)
                 let ly = g.lane_y
                 spawn(mut g, E_GEM, gx + side * absf(h) * 1.2, ly, at + sp * h * 1.6, 0.8, 0.0)
                 g.lane_x = gx
@@ -319,8 +374,8 @@ fn lay(mut g: Game) {
         // Thorns that swing across the river.
         for i in 0..6 {
             let at = z + sp * (i.to_f32() * 2.0)
-            let y = 2.4 + 5.6 * rnd(mut g)
-            spawn(mut g, E_THORN, 0.0, y, at, 1.25, r * (0.5 + 0.35 * rnd(mut g)))
+            let y = 2.4 + 5.6 * crnd(mut g)
+            spawn(mut g, E_THORN, 0.0, y, at, 1.25, r * (0.5 + 0.35 * crnd(mut g)))
             let gy = if y > 5.2 { y - 3.4 } else { y + 3.4 }
             lane_to(mut g, r * 0.4)
             g.lane_y = gy
@@ -351,7 +406,13 @@ fn lay(mut g: Game) {
     g.pats += 1
 }
 
-pub fn ent_x(e: Ent, t: f32) -> f32 { e.x + e.sweep * sint(t * 0.23 + e.phase) }
+/// Where something is when it is `d` metres ahead. Paths follow distance, not time, so rocks and
+/// swinging thorns meet every player in the same place however fast they fly.
+pub fn ent_x(e: Ent, d: f32) -> f32 {
+    if e.kind == E_ROCK { e.x + e.sweep * 0.1 * d } else { e.x + e.sweep * sint(d * 0.0085 + e.phase) }
+}
+pub fn ent_y(e: Ent, d: f32) -> f32 { if e.kind == E_ROCK { e.y + 0.5 * d } else { e.y } }
+fn deadly(kind: u32) -> bool { kind == E_THORN || kind == E_PILLAR || kind == E_ROCK }
 
 fn gain(mut g: Game, pts: f32) {
     let mult = 1.0 + (g.combo / 12).to_f32()
@@ -365,6 +426,7 @@ fn collect(mut g: Game, i: u64) {
     g.gems += 1
     if g.combo > g.best_combo { g.best_combo = g.combo }
     g.combo_t = 2.6
+    g.lamp = minf(g.lamp + 0.14, 1.0)
     gain(mut g, 10.0)
     g.tail = minf(g.tail + 0.011, 1.0)
     let was = g.meter
@@ -378,8 +440,9 @@ fn collect(mut g: Game, i: u64) {
 
 fn strike(mut g: Game, i: u64) {
     let e = g.ents[i]
-    let ex = ent_x(e, g.t)
-    let ey = if e.kind == E_PILLAR { g.py } else { e.y }
+    let d = e.z - g.dist
+    let ex = ent_x(e, d)
+    let ey = if e.kind == E_PILLAR { g.py } else { ent_y(e, d) }
     if g.surge > 0.0 {
         g.ents[i].kind = E_NONE
         gain(mut g, 100.0)
@@ -486,8 +549,7 @@ fn step(mut g: Game, k: Input) {
     g.spin = maxf(g.spin - dt * 1.5, 0.0)
     g.boost += ((if g.surge > 0.0 { 1.0 } else { 0.0 }) - g.boost) * ease_k(4.0, dt)
 
-    let cruise = 24.0 + 17.0 * sat(g.dist / 6000.0)
-    let want = if g.state == OVER { 5.0 } else { cruise * (1.0 + 0.6 * g.boost) }
+    let want = if g.state == OVER { 5.0 } else { cruise(g.dist) * (1.0 + 0.6 * g.boost) }
     g.speed += (want - g.speed) * ease_k(2.5, dt)
     let was = g.dist
     g.dist += g.speed * dt
@@ -503,7 +565,8 @@ fn step(mut g: Game, k: Input) {
     }
     g.tail_vis += (g.tail - g.tail_vis) * ease_k(3.0, dt)
 
-    let bi = g.dist / 620.0
+    g.lamp = maxf(g.lamp - dt * 0.15, 0.0)
+    let bi = g.dist / WORLD
     if g.state == TITLE { bi = g.dist / 260.0 }
     if floorf(bi) != floorf(g.biome) && g.state == PLAY { emit(mut g, EV_BIOME, floorf(bi)) }
     g.biome = bi
@@ -521,9 +584,12 @@ fn step(mut g: Game, k: Input) {
         if e.kind == E_NONE { continue }
         let d = e.z - g.dist
         if d < -16.0 { g.ents[i].kind = E_NONE; continue }
+        if e.kind == E_ROCK && d < 80.0 && d > 0.0 && rnd(mut g) < dt * 14.0 {
+            puff(mut g, ent_x(e, d), ent_y(e, d) + 0.8, e.z, 1, 2.5, 0.06, 0.03, 0.8)
+        }
         if d > 26.0 { continue }
-        let dx = ent_x(e, g.t) - g.px
-        let dy = if e.kind == E_PILLAR { 0.0 } else { e.y - g.py }
+        let dx = ent_x(e, d) - g.px
+        let dy = if e.kind == E_PILLAR { 0.0 } else { ent_y(e, d) - g.py }
         let q = std.f32.sqrt(dx * dx + dy * dy)
         if e.kind == E_GEM {
             if d < 13.0 && d > -2.0 && q < pull {
@@ -541,6 +607,7 @@ fn step(mut g: Game, k: Input) {
                 g.combo += 3
                 g.combo_t = 3.0
                 gain(mut g, 50.0)
+                g.lamp = 1.0
                 g.tail = minf(g.tail + 0.03, 1.0)
                 if g.surge <= 0.0 && g.meter < 1.0 {
                     g.meter = minf(g.meter + 0.1, 1.0)
@@ -553,7 +620,7 @@ fn step(mut g: Game, k: Input) {
                 }
             }
         }
-        if (e.kind == E_THORN || e.kind == E_PILLAR) && e.used == 0 {
+        if deadly(e.kind) && e.used == 0 {
             let hitr = e.r + (if g.surge > 0.0 { 2.6 } else { 0.42 })
             let ahead = if g.surge > 0.0 { 5.0 } else { 0.9 }
             if d < ahead && d > -0.9 && q < hitr { strike(mut g, i) } else {
@@ -599,6 +666,33 @@ pub fn lt_step(mut gs: [Game], k: [f32]) {
         dt: clampf(k[0], 0.0, 0.05), mode: k[1], ax: k[2], ay: k[3], dx: k[4], dy: k[5],
         kx: k[6], ky: k[7], surge: k[8], music: k[9], aspect: k[10], calm: k[11], auto: k[12],
     })
+}
+
+/// What a host may know, in the order `STATE` in web/engine.js names it. Returns how many.
+@export("lt_state")
+pub fn lt_state(gs: [Game], mut o: [f32]) -> u32 { state_of(gs[0], mut o) }
+fn state_of(g: Game, mut o: [f32]) -> u32 {
+    o[0] = g.state.to_f32()
+    o[1] = g.score
+    o[2] = g.dist
+    o[3] = g.tail
+    o[4] = g.meter
+    o[5] = g.surge
+    o[6] = g.combo.to_f32()
+    o[7] = g.best_combo.to_f32()
+    o[8] = g.gems.to_f32()
+    o[9] = floorf(g.biome)
+    o[10] = g.pats.to_f32()
+    o[11] = g.px
+    12
+}
+
+/// Copies this step's `(kind, value)` pairs out and returns how many there were.
+@export("lt_events")
+pub fn lt_events(gs: [Game], mut o: [f32]) -> u32 { events_of(gs[0], mut o) }
+fn events_of(g: Game, mut o: [f32]) -> u32 {
+    for i in 0..(g.evn * 2).to_u64() { o[i] = g.ev[i] }
+    g.evn
 }
 
 @export("lt_size")

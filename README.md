@@ -5,12 +5,19 @@ A 3D browser game written in [Blood](https://blood-lang.org). You fly a sky drag
 | File | What it does |
 |---|---|
 | `src/math.blood` | Sine, exp2, vectors, noise, land height |
-| `src/mesh.blood` | All eleven 3D models, built from code |
-| `src/game.blood` | Flight, course patterns, collisions, score |
-| `src/draw.blood` | Camera, five palettes, instances, the dragon's skin, sparks |
+| `src/mesh.blood` | All twelve 3D models, built from code |
+| `src/game.blood` | The rules: flight, course patterns, worlds, collisions, score |
+| `src/draw.blood` | Camera, palettes, instances, the dragon's skin, sparks |
 | `src/synth.blood` | The soundtrack (seven stems) and eight sound effects |
-| `web/shaders.js` | GLSL: sky, land and water, models, bloom |
-| `web/host.js` | Input, buffer uploads, audio playback, menus |
+| `web/engine.js` | The only file that knows Blood's memory and field order. Tests use it too |
+| `web/renderer.js`, `web/shaders.js` | WebGL drawing and quality levels |
+| `web/sound.js`, `web/controls.js` | Audio playback; touch, mouse and keys |
+| `web/main.js`, `web/board.js` | Screens and saved flights; the leaderboard panel |
+| `server/worker.js` | The leaderboard API |
+
+The rules never touch the browser, and the browser never decides a rule. If you change the order of anything in `lt_state`, `lt_step` or `resume`, change the matching list in `web/engine.js`.
+
+A course is a seed: each pattern draws its random numbers from the seed and its own number, so nothing a player does changes what comes next. The daily flight uses today's date (UTC) as its seed.
 
 ## Work on it
 

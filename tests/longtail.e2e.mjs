@@ -53,7 +53,7 @@ test('the steering slider changes the controls and is remembered', async ({ page
   // How far the camera moves sideways for one second of the right arrow key.
   const reach = async v => {
     await page.tap('#pause'); await page.locator('#steer-in').fill(String(v)); await expect(page.locator('#steer-v')).toHaveText(v + '%'); await page.tap('#resume');
-    return page.evaluate(`(() => { longtail.start(); const at = () => longtail.x(); const a = at(); dispatchEvent(new KeyboardEvent('keydown', { code: 'ArrowRight' })); for (let i = 0; i < 9; i++) longtail.step(1 / 60); dispatchEvent(new KeyboardEvent('keyup', { code: 'ArrowRight' })); for (let i = 0; i < 60; i++) longtail.step(1 / 60); return at() - a; })()`);
+    return page.evaluate(`(() => { longtail.start(); const at = () => longtail.state().x; const a = at(); dispatchEvent(new KeyboardEvent('keydown', { code: 'ArrowRight' })); for (let i = 0; i < 9; i++) longtail.step(1 / 60); dispatchEvent(new KeyboardEvent('keyup', { code: 'ArrowRight' })); for (let i = 0; i < 60; i++) longtail.step(1 / 60); return at() - a; })()`);
   };
   await page.tap('#play');
   const slow = await reach(50), fast = await reach(150);
@@ -88,6 +88,21 @@ test('quality drops until play is smooth, and recovers on a phone capped at 30 f
   expect(errors).toEqual([]);
 });
 
+test('the daily flight keeps its own best and board, and carries on as a daily flight', async ({ page }) => {
+  const errors = await open(page);
+  await page.tap('#daily'); await expect(page.locator('#pop')).toContainText('Daily flight');
+  await page.evaluate('for (let i = 0; i < 90; i++) longtail.step(1 / 60, 1)');
+  await page.reload({ waitUntil: 'domcontentloaded' }); await page.waitForFunction('window.longtail'); await page.evaluate('longtail.manual = true');
+  await expect(page.locator('#play')).toContainText('Carry on from', { timeout: 60000 }); await page.tap('#play');
+  await crash(page); await expect(page.locator('#verdict')).toContainText('Daily flight');
+  await expect(page.locator('#tab-daily')).toHaveAttribute('aria-pressed', 'true');
+  await page.screenshot({ path: 'test-results/daily.png' });
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await expect(page.locator('#daily-note')).toContainText('your best', { timeout: 60000 });
+  await expect(page.locator('#play')).toHaveText('Fly');
+  expect(errors).toEqual([]);
+});
+
 test('a finished flight reaches the leaderboard', async ({ page }) => {
   await page.route('**/api/run', r => r.fulfill({ json: { run: signed(20 * 60e3) } }));
   const errors = await open(page), name = 'P' + Date.now().toString(36);
@@ -97,7 +112,6 @@ test('a finished flight reaches the leaderboard', async ({ page }) => {
   await page.screenshot({ path: 'test-results/name.png' });
   await page.fill('#name', name); await page.tap('#sign button:not(#dice)');
   await expect(page.locator('#rank')).toContainText('of all time');
-  await page.tap('#tab-all'); await expect(page.locator('#rows li.me, #rank').first()).toBeVisible();
   await page.tap('#again'); await expect(page.locator('#over')).toBeHidden();
   expect(errors).toEqual([]);
 });
@@ -114,5 +128,10 @@ test('the server refuses forged, impossible and rude entries', async ({ request 
   const once = signed(60e3);
   expect(await status({ run: once, score: 5000 })).toBe(200);
   const again = await (await post(request, 'score', { ...entry, run: once, score: 9000 })).json();
-  expect(again.all.concat(again.today).filter(r => r.me).every(r => r.score === 5000)).toBe(true);
+  expect(again.endless.rows.filter(r => r.me).map(r => r.score).every(n => n === 5000)).toBe(true); expect(again.endless.rank).toBeGreaterThan(0);
+  // A daily score belongs to the day it took off, and stays off the endless board.
+  const day = Math.floor(Date.now() / 864e5), other = randomUUID();
+  expect(await status({ player: other, run: signed(60e3), day: day - 3 })).toBe(409);
+  const { daily, endless } = await (await post(request, 'score', { ...entry, player: other, run: signed(1e3), score: 1400, day })).json();
+  expect(daily.rank).toBeGreaterThan(0); expect(endless.rank).toBe(null); expect(endless.rows.some(r => r.me)).toBe(false);
 });

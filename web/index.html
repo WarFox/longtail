@@ -22,6 +22,7 @@ button:focus-visible{outline:3px solid var(--cream);outline-offset:3px}
 #title h1{font-size:clamp(60px,min(20vw,20vh),180px);transform:rotate(-4deg);margin:max(56px,5vh) 0 14px}
 #title p,#over p{font-size:clamp(17px,2.2vw,21px);max-width:24em;text-wrap:balance}
 .go{background:var(--sun);color:var(--ink);font:800 21px Figtree,system-ui,sans-serif;padding:17px 44px;border-radius:99px;box-shadow:0 6px 0 #c4760a,0 14px 34px #3a0f3f55;text-shadow:none;transition:transform .12s,box-shadow .12s}
+.go.alt{background:var(--rose);color:var(--cream);box-shadow:0 6px 0 #a30f42,0 14px 34px #3a0f3f55;padding:11px 30px 12px;font-size:18px}.go.alt small{display:block;font-size:13px;font-weight:700}
 .go:active{transform:translateY(5px);box-shadow:0 1px 0 #c4760a}
 .go:disabled{background:var(--cream);cursor:wait}
 .foot{margin-top:auto;display:grid;gap:14px;justify-items:center}
@@ -32,6 +33,7 @@ button:focus-visible{outline:3px solid var(--cream);outline-offset:3px}
 #tail{width:min(38vw,210px);height:12px;border-radius:9px;background:#3a0f3f66;overflow:hidden;margin-top:8px}
 #tail i{display:block;height:100%;border-radius:9px;background:linear-gradient(90deg,#ff3348,#ff2f9e,#5a43ff,#19dcff);transform-origin:0 0}
 #pop{position:fixed;left:0;right:0;top:27%;font-size:clamp(34px,8vw,64px);opacity:0}
+#pop small{display:block;font:800 17px Figtree,system-ui,sans-serif;margin-top:8px}
 #pop.on{animation:pop 1.5s both}
 @keyframes pop{0%{opacity:0;transform:scale(.5) rotate(-6deg)}14%{opacity:1;transform:scale(1.1) rotate(-3deg)}24%,70%{opacity:1;transform:scale(1) rotate(-3deg)}100%{opacity:0;transform:translateY(-40px) rotate(-3deg)}}
 .surge{position:fixed;bottom:calc(26px + var(--b));width:92px;height:92px;border-radius:50%;display:grid;place-items:center;font:800 16px Figtree,system-ui,sans-serif;color:var(--cream);background:conic-gradient(var(--sun) calc(var(--m,0)*360deg),#3a0f3f80 0);opacity:.85}
@@ -90,6 +92,7 @@ button:focus-visible{outline:3px solid var(--cream);outline-offset:3px}
     <p>Grow your tail. Wake the flowers. Mind the thorns.</p>
     <button id="play" class="go" disabled>Tuning up</button>
     <button id="fresh" hidden>Start a new flight</button>
+    <button id="daily" class="go alt" hidden>Daily flight<small id="daily-note"></small></button>
     <div class="small" id="how">Drag anywhere to fly</div>
     <button id="leaders" hidden>Leaderboard</button>
     <div class="small" id="slow" hidden>Your browser isn't using your graphics card, so this is the simple version. Turn on hardware acceleration in its settings to see the full one.</div>
@@ -101,7 +104,7 @@ button:focus-visible{outline:3px solid var(--cream);outline-offset:3px}
   <div class="n big" id="fs">0</div>
   <dl><div><dt>Best</dt><dd id="fb">0</dd></div><div><dt>Gems</dt><dd id="fg">0</dd></div><div><dt>Longest chain</dt><dd id="fc">0</dd></div></dl>
   <div id="slot"><div id="board" hidden>
-    <div class="tabs"><button id="tab-today" aria-pressed="true">Today</button><button id="tab-all" aria-pressed="false">All time</button></div>
+    <div class="tabs"><button id="tab-daily" aria-pressed="false">Daily flight</button><button id="tab-endless" aria-pressed="true">All time</button></div>
     <ol id="rows"></ol><div id="rank"></div><div id="note" role="status"></div>
     <form id="sign" hidden><input id="name" aria-label="Your name" placeholder="Your name" minlength="2" maxlength="14" required autocomplete="nickname"><button type="button" id="dice" aria-label="Suggest another name"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 0 0-14.5-3.5L4 9M4 4v5h5M4 13a8 8 0 0 0 14.5 3.5L20 15M20 20v-5h-5"/></svg></button><button>Save</button></form>
     <button id="rename" hidden>Change name</button>
@@ -122,9 +125,6 @@ button:focus-visible{outline:3px solid var(--cream);outline-offset:3px}
   <button id="pause" aria-label="Pause" hidden><svg viewBox="0 0 24 24"><path d="M8.5 6v12M15.5 6v12"/></svg></button>
 </div>
 <div id="fail" hidden></div>
-<script src="longtail-wasm.js"></script>
-<script src="shaders.js"></script>
-<script src="board.js"></script>
-<script src="host.js"></script>
+<script type="module" src="main.js"></script>
 </body>
 </html>

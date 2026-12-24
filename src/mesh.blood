@@ -14,7 +14,8 @@ pub const M_JELLY: u64 = 7
 pub const M_HEAD: u64 = 8
 pub const M_SHROOM: u64 = 9
 pub const M_WHALE: u64 = 10
-pub const MESHES: u64 = 11
+pub const M_ROCK: u64 = 11
+pub const MESHES: u64 = 12
 
 fn vert(mut o: [f32], mut n: u64, p: V3, m: V3, tint: f32, aux: f32) {
     o[n] = p.x
@@ -249,6 +250,18 @@ fn whale(mut o: [f32], mut n: u64) {
     }
 }
 
+/// A boulder with embers in its cracks.
+fn rock(mut o: [f32], mut n: u64) {
+    for i in 0..7 {
+        let a = i.to_f32() * 0.381966
+        let y = 0.55 - i.to_f32() * 0.18
+        let p = v3(cost(a) * 0.36, y, sint(a) * 0.36)
+        let r = 0.62 + 0.1 * sint(i.to_f32() * 0.27)
+        ball(mut o, mut n, p, v3(r, r * 0.86, r), 6.0, 0.0, 7, 5)
+        ball(mut o, mut n, v3(cost(a + 0.2) * 0.78, y * 0.9, sint(a + 0.2) * 0.78), v3(0.24, 0.2, 0.24), 4.0, 0.0, 6, 4)
+    }
+}
+
 /// Fills `o` with every model back to back; `first` gets each one's start vertex, plus the end.
 @export("lt_meshes")
 pub fn lt_meshes(mut o: [f32], mut first: [u32]) {
@@ -266,8 +279,12 @@ pub fn lt_meshes(mut o: [f32], mut first: [u32]) {
         if m == M_HEAD { head(mut o, mut n) }
         if m == M_SHROOM { shroom(mut o, mut n) }
         if m == M_WHALE { whale(mut o, mut n) }
+        if m == M_ROCK { rock(mut o, mut n) }
     }
     first[MESHES] = (n / 8).to_u32()
 }
+
+@export("lt_mesh_count")
+pub fn lt_mesh_count() -> u32 { MESHES.to_u32() }
 
 pub fn root() {}

@@ -15,6 +15,7 @@ uniform vec4 U[21];
 vec3 bend(vec3 p){float d=max(0.,-p.z+4.);p.x+=U[5].x*d*d;p.y+=U[5].y*d*d;return p;}
 vec4 proj(vec3 p){return U[0].xyzz*0.+vec4(dot(vec4(U[0].x,U[1].x,U[2].x,U[3].x),vec4(p,1.)),dot(vec4(U[0].y,U[1].y,U[2].y,U[3].y),vec4(p,1.)),dot(vec4(U[0].z,U[1].z,U[2].z,U[3].z),vec4(p,1.)),dot(vec4(U[0].w,U[1].w,U[2].w,U[3].w),vec4(p,1.)));}
 vec3 air(vec3 d){float y=abs(d.y);vec3 c=mix(HOR,TOP,pow(clamp(y*1.7,0.,1.),.6));float s=max(dot(vec3(d.x,y,d.z),SUN),0.);return c+SUNC*(pow(s,8.)*.12+pow(s,48.)*.28);}
+vec3 lantern(vec3 c,vec3 p){float d=max(0.,-p.z)+.5*length(p.xy-U[18].xy),r=U[11].w;return c*mix(vec3(1.),vec3(1.2,1.05,.85)*max(.045,exp(-d*d/(r*r))),U[10].w);}
 vec3 fog(vec3 c,vec3 p){vec3 r=p-EYE;float d=length(r);float f=1.-exp(-pow(d*.0082,2.2));return mix(c,air(r/d),f);}
 float hash(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);}
 float vnoise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),f.x),f.y);}
@@ -28,7 +29,7 @@ vec3 light(vec3 col,vec3 n,vec3 p,float glow){
   return c+col*glow;
 }
 `;
-const SH = {
+export const SH = {
 sky: [`${HEAD}out vec3 d;void main(){vec2 p=vec2(gl_VertexID&1,gl_VertexID>>1)*4.-1.;d=U[17].xyz+p.x*U[15].xyz+p.y*U[16].xyz;gl_Position=vec4(p,1.,1.);}`,
 `${HEAD}in vec3 d;out vec4 o;uniform float lite;
 float fbm(vec2 p){return vnoise(p)*.55+vnoise(p*2.1+7.)*.28+vnoise(p*4.3+3.)*.17;}
@@ -91,6 +92,7 @@ void main(){
     float lap=smoothstep(.06,.0,abs(fract(h*1.5+T*.22)-.5))*smoothstep(-1.15,-.2,h)*.3;
     c=mix(c,mix(HOR,vec3(1.),.6),clamp(foam*.85+lap,0.,1.));
     float a=mix(.58,.2,fr)+foam*.6+lap+gl+tw*.4+sh*.3;
+    c=lantern(c,v);
     float f=1.-exp(-pow(d*.0082,2.2));
     o=vec4(mix(c,air(ray),f),clamp(max(a,f),0.,1.));return;
   }
@@ -104,7 +106,7 @@ void main(){
   col*=mix(.94,.74+.5*dt,nearf);
   col=mix(col,U[14].rgb*.8,gap*(1.-smoothstep(.15,.5,aa)));
   col=mix(vec3(1.,.86,.6)*mix(vec3(1.),SUNC,.4),col,smoothstep(.25,.6,h+.08*sin(w.z*2.)));
-  vec3 c=light(col,n,v,.03);c*=1.-sh;
+  vec3 c=lantern(light(col,n,v,.03),v);c*=1.-sh;
   o=vec4(fog(c,v),1.);
 }`],
 inst: [`${HEAD}layout(location=0)in vec3 a;layout(location=1)in vec3 b;layout(location=2)in vec2 t;
@@ -141,6 +143,8 @@ void main(){
   if(kind==8)r+=SUNC*pow(max(dot(reflect(-e,f),SUN),0.),28.)*.5;
   if(kind==4&&t==3)r+=vec3(1.,.05,.18)*pow(1.-max(dot(f,e),0.),2.5)*.9;
   if(kind==5&&t==3)r+=vec3(.8,.08,.4)*pow(1.-max(dot(f,e),0.),2.5)*.5;
+  // Gems, hoops and jellies shine by themselves in the dark; everything else needs the lantern.
+  if(kind!=2&&kind!=3&&kind!=7&&kind!=11)r=lantern(r,v);
   o=vec4(fog(r,v),1.);
   if(mir>.5)o.rgb*=.82;
 }`],

@@ -1,6 +1,6 @@
 // The leaderboard panel. It only appears where the Worker's API answers, so the game still runs
 // as plain static files anywhere else.
-const LongtailBoard = (() => {
+export function createBoard() {
   const $ = id => document.getElementById(id);
   const mem = {}, store = { get(k) { try { return localStorage.getItem(k) ?? mem[k]; } catch { return mem[k]; } }, set(k, v) { mem[k] = v; try { localStorage.setItem(k, v); } catch {} } };
   const call = async (path, body = {}) => {
@@ -12,17 +12,18 @@ const LongtailBoard = (() => {
   // A ready-made name, so nobody has to type their own. All fit the 14-letter limit.
   const pick = a => a[Math.floor(Math.random() * a.length)];
   const invent = () => pick(['Brave', 'Lucky', 'Sunny', 'Swift', 'Cosmic', 'Mango', 'Velvet', 'Golden', 'Turbo', 'Misty']) + ' ' + pick(['Comet', 'Koi', 'Otter', 'Falcon', 'Dragon', 'Tulip', 'Whale', 'Gecko', 'Rocket', 'Panda']);
-  let live = false, tab = 'today', data = { today: [], all: [], rank: null }, run = null, runId = null, flight = null;
+  const TABS = ['daily', 'endless'];
+  let live = false, tab = 'endless', data = { daily: { rows: [], rank: null }, endless: { rows: [], rank: null } }, run = null, runId = null, flight = null;
 
   function draw() {
-    const rows = data[tab];
+    const { rows, rank } = data[tab];
     $('rows').replaceChildren(...(rows.length ? rows.map((r, i) => {
       const li = document.createElement('li'); if (r.me) li.className = 'me';
       [String(i + 1), r.name, r.score.toLocaleString()].forEach(t => { const s = document.createElement('span'); s.textContent = t; li.append(s); });
       return li;
-    }) : [Object.assign(document.createElement('li'), { className: 'none', textContent: tab === 'today' ? 'No flights yet today. Be the first.' : 'No flights yet. Be the first.' })]));
-    for (const t of ['today', 'all']) $('tab-' + t).setAttribute('aria-pressed', t === tab);
-    $('rank').textContent = data.rank ? `You're number ${data.rank.toLocaleString()} of all time` : '';
+    }) : [Object.assign(document.createElement('li'), { className: 'none', textContent: tab === 'daily' ? "Nobody has flown today's course yet. Be the first." : 'No flights yet. Be the first.' })]));
+    for (const t of TABS) $('tab-' + t).setAttribute('aria-pressed', t === tab);
+    $('rank').textContent = rank ? `You're number ${rank.toLocaleString()} ${tab === 'daily' ? "on today's course" : 'of all time'}` : '';
   }
   const say = t => { $('note').textContent = t; };
   const asking = on => { $('sign').hidden = !on; $('rename').hidden = on || !store.get('longtail-name'); };
@@ -37,7 +38,7 @@ const LongtailBoard = (() => {
   $('sign').addEventListener('submit', e => { e.preventDefault(); store.set('longtail-name', $('name').value.trim()); $('name').blur(); send(); });
   $('dice').onclick = () => { $('name').value = invent(); };
   $('rename').onclick = () => { asking(true); $('name').focus(); };
-  for (const t of ['today', 'all']) $('tab-' + t).onclick = () => { tab = t; draw(); };
+  for (const t of TABS) $('tab-' + t).onclick = () => { tab = t; draw(); };
   const open = on => { $('board').hidden = !on; };
   $('leaders').onclick = async () => { $('lead').append($('board')); say(''); asking(false); open(true); $('lead').hidden = false; draw(); try { data = await call('board', { player }); draw(); } catch { say("Couldn't reach the leaderboard."); } };
   $('back').onclick = () => { $('lead').hidden = true; };
@@ -49,9 +50,10 @@ const LongtailBoard = (() => {
     runId: () => runId,
     ended(st) {
       if (!live) return;
+      tab = st.day == null ? 'endless' : 'daily';
       $('slot').append($('board')); open(true); say('');
       flight = { run, st }; const name = store.get('longtail-name'); $('name').value = name || invent();
       draw(); if (name) { asking(false); send(); } else asking(true);
     },
   };
-})();
+}
