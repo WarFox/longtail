@@ -21,7 +21,7 @@ A course is a seed: each pattern draws its random numbers from the seed and its 
 
 ## Work on it
 
-On Linux x86-64, `npm run toolchain` installs the pinned Blood compiler and a Clang that works with it into `.toolchain/`. On a Mac, [install Blood](https://github.com/anomalyco/blood#get-started) and Clang 19 or newer with `wasm-ld`, and point `BLOOD_CC` at that Clang if it isn't the default.
+You need Clang and `wasm-ld`: `sudo apt install clang lld` on Ubuntu 24.04, or `brew install llvm lld` on a Mac. On Linux x86-64, `npm run toolchain` then installs the pinned Blood compiler into `.toolchain/`. On a Mac, [install Blood](https://github.com/anomalyco/blood#get-started) 0.0.22 or newer.
 
 ```sh
 npm ci
