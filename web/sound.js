@@ -1,6 +1,6 @@
 // Plays the music and effects that the engine renders. Callers say what happened, not how it sounds.
 const STEMS = [[0], [1], [2, 3], [4, 5], [6]]; // drums, bass, pad, arpeggio, lead
-const MIX = { title: [0, 0, .8, .5, 0], play: [.8, .85, .75, .75, 0], hot: [.8, .85, .75, .75, .6], surge: [.95, .95, .6, .7, 1], over: [0, 0, .8, .25, 0] };
+const MIX = { title: [0, 0, .8, .5, 0], play: [.8, .85, .75, .75, 0], hot: [.8, .85, .75, .75, .6], surge: [.95, .95, .6, .7, 1], boss: [.95, 1, 0, .35, 0], over: [0, 0, .8, .25, 0] };
 const FX = { gem: 0, hoop: 1, hit: 2, surge: 3, smash: 4, near: 5, over: 6, ready: 7 };
 const SCALE = [0, 2, 4, 7, 9]; // major pentatonic: every note fits every chord
 const OPEN = 16000, EFFECTS = .8, MUSIC = .72;

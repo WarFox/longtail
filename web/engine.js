@@ -5,7 +5,7 @@
 export const STATE = ['mode', 'score', 'dist', 'tail', 'meter', 'surge', 'combo', 'chain', 'gems', 'world', 'patterns', 'x'];
 export const MODE = { title: 0, play: 1, over: 2 };
 // Same numbers as the `EV_` constants in src/game.blood.
-export const EVENTS = [null, 'gem', 'hoop', 'hit', 'surge', 'smash', 'near', 'world', 'over', 'ready', 'boss', 'slain', 'gold'];
+export const EVENTS = [null, 'gem', 'hoop', 'hit', 'surge', 'smash', 'near', 'world', 'over', 'ready', 'boss', 'slain', 'gold', 'ram'];
 // Same order as `lt_step` reads them.
 const INPUT = ['dt', 'mode', 'ax', 'ay', 'dx', 'dy', 'kx', 'ky', 'surge', 'music', 'aspect', 'calm', 'auto'];
 // Same order as `resume` reads them.

@@ -26,7 +26,7 @@ async function boot() {
 
   let screen = 'title', paused = false, ready = false, lockedUntil = 0, clock = 0;
   let best = load('best-' + SEASON, 0), day = null, seed = 0;
-  let shownScore = -1, multiplier = 1, surging = false, tipped = false;
+  let shownScore = -1, multiplier = 1, surging = false, tipped = false, fighting = false;
 
   // ── a flight in progress ──
   // Saved every second, so a page update, a refresh or a closed tab doesn't end it.
@@ -50,6 +50,7 @@ async function boot() {
   let poppedAt = 0;
   const pop = (text, hint) => { poppedAt = clock; const p = $('pop'); p.textContent = text; if (hint) p.append(Object.assign(document.createElement('small'), { textContent: hint })); p.classList.remove('on'); void p.offsetWidth; p.classList.add('on'); };
   const enter = n => pop(...WORLDS[n % WORLDS.length]);
+  const groove = () => fighting ? 'boss' : multiplier > 2 ? 'hot' : 'play';
   function start(from, daily = false) {
     if (!ready || performance.now() < lockedUntil) return;
     const flight = usable(from);
@@ -59,7 +60,7 @@ async function boot() {
     const course = { daily: day !== null };
     board.started(flight?.run); sound.wake();
     if (flight) engine.resume(seed, { patterns: 6, ...flight }, course); else { forget(); engine.reset(seed, course); }
-    screen = 'play'; paused = false; multiplier = 1; surging = tipped = false; controls.drop();
+    screen = 'play'; paused = false; multiplier = 1; surging = tipped = fighting = false; controls.drop();
     show('title', false); show('over', false); show('hud', true); show('pause', true); $('mult').textContent = '';
     document.activeElement?.blur?.();
     sound.mix('play'); sound.clear(); sound.play('ready', .8, .75);
@@ -124,11 +125,13 @@ async function boot() {
     surge: () => { sound.play('surge'); sound.mix('surge', .08); buzz([20, 30, 50]); pop('Surge!'); },
     smash: () => { sound.play('smash', .75, .9 + Math.random() * .3); buzz(20); },
     near: () => { sound.play('near', .9); if (clock - poppedAt > 2) pop('Close!'); },
-    world: v => enter(v),
+    // Let a win be read before the next world's name replaces it.
+    world: v => { if (fighting) { fighting = false; sound.mix(groove(), .3); } if (clock - poppedAt > 1.8) enter(v); else setTimeout(() => { if (screen === 'play' && !paused) enter(v); }, 1900); },
     ready: () => { sound.play('ready', .9); if (!tipped) { tipped = true; pop(controls.touching() ? 'Tap Surge!' : 'Press space!'); } },
     gold: v => { sound.gem(v); sound.play('hoop', .5, 1.5); buzz(15); pop('Gold!'); },
-    boss: () => { sound.play('hit', .7, .6); buzz([40, 60, 40]); pop('Thorn serpent!', 'Follow the gems and ram its head'); },
-    slain: () => { sound.play('smash', 1, .7); sound.play('surge'); buzz([60, 40, 120]); pop('Serpent smashed!', '+1,000 and a full surge'); },
+    boss: () => { sound.play('hit', .7, .6); buzz([40, 60, 40]); pop('Thorn serpent!', 'Dodge its body, then smash its face'); fighting = true; sound.mix(groove(), .3); },
+    ram: () => { sound.play('ready', 1, .75); pop('Ram it!', 'Fly into the gold target'); },
+    slain: v => { sound.play('smash', 1, .7); sound.play('surge'); buzz([60, 40, 120]); pop('Serpent smashed!', `+${v.toLocaleString()} and a full surge`); fighting = false; sound.mix(groove(), .3); },
     over: (v, state) => { sound.play('over'); buzz(150); ended(state); },
   };
   function hud(s) {
@@ -137,7 +140,7 @@ async function boot() {
     for (const b of surges) { b.style.setProperty('--m', s.meter); b.classList.toggle('ready', s.meter >= 1 && s.surge <= 0); }
     const m = Math.min(TOP_MULTIPLIER, 1 + Math.floor(s.combo / CHAIN_STEP)), now = s.surge > 0;
     if (m !== multiplier) $('mult').textContent = m > 1 ? '×' + m : '';
-    if (!now && (m !== multiplier || surging)) sound.mix(m > 2 ? 'hot' : 'play', .4);
+    if (!now && (m !== multiplier || surging)) { multiplier = m; sound.mix(groove(), .4); }
     multiplier = m; surging = now;
   }
 
