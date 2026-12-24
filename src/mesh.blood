@@ -15,7 +15,10 @@ pub const M_HEAD: u64 = 8
 pub const M_SHROOM: u64 = 9
 pub const M_WHALE: u64 = 10
 pub const M_ROCK: u64 = 11
-pub const MESHES: u64 = 12
+pub const M_SANTA: u64 = 12
+pub const M_PARTY: u64 = 13
+pub const M_GIFT: u64 = 14
+pub const MESHES: u64 = 15
 
 fn vert(mut o: [f32], mut n: u64, p: V3, m: V3, tint: f32, aux: f32) {
     o[n] = p.x
@@ -250,6 +253,44 @@ fn whale(mut o: [f32], mut n: u64) {
     }
 }
 
+// Hats are modelled in the head's own space, so they take the head's transform as it is.
+fn santa_hat(mut o: [f32], mut n: u64) {
+    ball(mut o, mut n, v3(0.0, 0.6, 0.1), v3(0.56, 0.15, 0.56), 2.0, 0.0, 14, 6)
+    cone(mut o, mut n, v3(0.0, 0.62, 0.1), v3(0.0, 1.25, 0.35), 0.48, 0.3, 0.0, 0.0, 12)
+    cone(mut o, mut n, v3(0.0, 1.25, 0.35), v3(0.12, 1.5, 0.95), 0.3, 0.1, 0.0, 0.0, 12)
+    ball(mut o, mut n, v3(0.14, 1.48, 1.05), v3(0.2, 0.2, 0.2), 2.0, 0.0, 10, 7)
+}
+
+fn party_hat(mut o: [f32], mut n: u64) {
+    for i in 0..5 {
+        let a = i.to_f32() / 5.0
+        let b = (i + 1).to_f32() / 5.0
+        let t = if i % 2 == 0 { 4.0 } else { 5.0 }
+        cone(mut o, mut n, v3(0.0, 0.52 + 1.15 * a, 0.1 + 0.3 * a), v3(0.0, 0.52 + 1.15 * b, 0.1 + 0.3 * b), 0.44 * (1.0 - a), 0.44 * (1.0 - b), t, 0.0, 12)
+    }
+    ball(mut o, mut n, v3(0.0, 1.7, 0.42), v3(0.19, 0.19, 0.19), 2.0, 0.0, 9, 6)
+}
+
+/// A square slab centred on the origin's axis, from `y0` to `y1`.
+fn slab(mut o: [f32], mut n: u64, y0: f32, y1: f32, r: f32, tint: f32) {
+    cone(mut o, mut n, v3(0.0, y0, 0.0), v3(0.0, y1, 0.0), r, r, tint, 0.0, 4)
+    cone(mut o, mut n, v3(0.0, y1, 0.0), v3(0.0, y1 + 0.01, 0.0), r, 0.0, tint, 0.0, 4)
+    cone(mut o, mut n, v3(0.0, y0, 0.0), v3(0.0, y0 - 0.01, 0.0), r, 0.0, tint, 0.0, 4)
+}
+fn gift(mut o: [f32], mut n: u64) {
+    slab(mut o, mut n, -0.5, 0.28, 0.74, 4.0)
+    slab(mut o, mut n, 0.28, 0.46, 0.84, 4.0)
+    // Ribbon up each side and a bow on top.
+    for i in 0..4 {
+        let a = i.to_f32() * 0.25 + 0.125
+        let p = v3(cost(a) * 0.56, 0.0, sint(a) * 0.56)
+        cone(mut o, mut n, v3(p.x, -0.5, p.z), v3(p.x, 0.48, p.z), 0.1, 0.1, 2.0, 0.0, 6)
+    }
+    ball(mut o, mut n, v3(0.24, 0.62, 0.0), v3(0.26, 0.15, 0.13), 2.0, 0.0, 8, 5)
+    ball(mut o, mut n, v3(-0.24, 0.62, 0.0), v3(0.26, 0.15, 0.13), 2.0, 0.0, 8, 5)
+    ball(mut o, mut n, v3(0.0, 0.58, 0.0), v3(0.11, 0.11, 0.13), 2.0, 0.0, 7, 5)
+}
+
 /// A boulder with embers in its cracks.
 fn rock(mut o: [f32], mut n: u64) {
     for i in 0..7 {
@@ -280,6 +321,9 @@ pub fn lt_meshes(mut o: [f32], mut first: [u32]) {
         if m == M_SHROOM { shroom(mut o, mut n) }
         if m == M_WHALE { whale(mut o, mut n) }
         if m == M_ROCK { rock(mut o, mut n) }
+        if m == M_SANTA { santa_hat(mut o, mut n) }
+        if m == M_PARTY { party_hat(mut o, mut n) }
+        if m == M_GIFT { gift(mut o, mut n) }
     }
     first[MESHES] = (n / 8).to_u32()
 }

@@ -81,3 +81,7 @@ test('every world can be cleared on the first lap, the dark and the rocks includ
     s = engine.state(); assert.ok(hits <= 2 && s.mode === MODE.play, `world ${world} seed ${seed}: ${hits} hits`);
   }
 });
+test('seasons change the look and never the game', () => {
+  const fly = season => { engine.festive(season); engine.reset(77, { daily: true }); for (let i = 0; i < 2400; i++) { step(i); if (i % 60 === 0) drawable(); } engine.festive(0); return engine.state(); };
+  const plain = fly(0); assert.deepEqual(fly(1), plain); assert.deepEqual(fly(2), plain);
+});

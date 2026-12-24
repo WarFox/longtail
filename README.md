@@ -5,7 +5,7 @@ A 3D browser game written in [Blood](https://blood-lang.org). You fly a sky drag
 | File | What it does |
 |---|---|
 | `src/math.blood` | Sine, exp2, vectors, noise, land height |
-| `src/mesh.blood` | All twelve 3D models, built from code |
+| `src/mesh.blood` | All fifteen 3D models, built from code |
 | `src/game.blood` | The rules: flight, course patterns, worlds, collisions, score |
 | `src/draw.blood` | Camera, palettes, instances, the dragon's skin, sparks |
 | `src/synth.blood` | The soundtrack (seven stems) and eight sound effects |
@@ -53,6 +53,10 @@ It needs `CLOUDFLARE_API_TOKEN` (Workers Scripts and D1: edit) and `CLOUDFLARE_A
 Migrations run before the new Worker goes live, so keep each one compatible with the Worker it replaces. To roll back, revert the pull request.
 
 For your own domain, uncomment `routes` in `wrangler.jsonc`. The token then also needs Workers Routes: edit and DNS: edit on that zone.
+
+## Seasons
+
+From 18 December the game dresses for Christmas, and from 31 December to 3 January for New Year, by the player's own calendar. It changes only looks and sounds: a test checks that the same flight scores the same in every season. Tap the title five times to try them on at any time of year.
 
 ## Difficulty
 
