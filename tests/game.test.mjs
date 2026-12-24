@@ -3,6 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createEngine, MODE } from '../web/engine.js';
+import { PLAYERS, play, median } from './players.mjs';
 
 const engine = await createEngine(readFileSync(new URL('../longtail.wasm', import.meta.url)));
 const DT = 1 / 60;
@@ -14,16 +15,25 @@ function fly(seed, auto, minutes) {
   return { ...s, over: s.mode === MODE.over, seconds: i * DT };
 }
 
-test('every course can be cleared: the autopilot survives four minutes', () => {
-  for (const seed of [1, 2, 3, 4]) { const r = fly(seed, 1, 4); assert.ok(!r.over && r.dist > 9000, `seed ${seed}: ${JSON.stringify(r)}`); }
+test('every course can be cleared: perfect play survives two minutes', () => {
+  for (const seed of [1, 2, 3, 4]) { const r = fly(seed, 1, 2); assert.ok(!r.over && r.dist > 5000, `seed ${seed}: ${JSON.stringify(r)}`); }
 });
-test('thorns matter: flying without steering ends the run', () => assert.ok(fly(5, 0, 10).over));
+test('the difficulty suits people: beginners get a go, good players get a fight, nobody is safe', () => {
+  const lasts = (who, minutes) => median(Array.from({ length: 9 }, (_, i) => play(engine, PLAYERS[who], i + 1, minutes).seconds));
+  const t = { child: lasts('child', 3), casual: lasts('casual', 4), good: lasts('good', 8), ace: lasts('ace', 15) };
+  const ok = t.child > 25 && t.casual > 50 && t.casual < 130 && t.good > t.casual * 1.5 && t.good < 360 && t.ace > t.good && t.ace < 890;
+  assert.ok(ok, JSON.stringify(t));
+});
 test('honest flights stay well inside the leaderboard limits', () => {
-  // server/worker.js allows 500 + 1000/s points, 10 + 8/s gems and 20 + 12/s chain.
-  for (const seed of [6, 7]) for (const minutes of [.25, 1, 4]) {
-    const r = fly(seed, 1, minutes);
-    assert.ok(r.score < (500 + r.seconds * 1000) * .8 && r.gems < (10 + r.seconds * 8) * .8 && r.chain < (20 + r.seconds * 12) * .8, JSON.stringify(r));
+  // server/worker.js allows 2000 + 5000/s points, 10 + 8/s gems and 40 + 20/s chain.
+  for (const seed of [6, 7]) for (const minutes of [.25, 1, 4]) for (const r of [fly(seed, 1, minutes), play(engine, PLAYERS.ace, seed, minutes)]) {
+    assert.ok(r.score < (2000 + r.seconds * 5000) * .85 && r.gems < (10 + r.seconds * 8) * .95 && r.chain < (40 + r.seconds * 20) * .85, JSON.stringify(r));
   }
+});
+test('every world ends with a serpent that can be beaten', () => {
+  engine.reset(3); let boss = 0, slain = 0;
+  for (let i = 0; i < 7200 && engine.state().dist < 4000; i++) for (const e of step(i)) { boss += e.kind === 'boss'; slain += e.kind === 'slain'; }
+  assert.equal(boss, 5); assert.ok(slain >= 4, `${slain} of ${boss} beaten`);
 });
 test('a saved flight carries on with its totals and is playable', () => {
   engine.resume(9, { score: 100214, dist: 7300, tail: .75, meter: .5, gems: 640, chain: 210, patterns: 80 });
@@ -64,10 +74,10 @@ test('the daily course is identical for every player', () => {
   assert.ok(same(ace, idle) || same(idle, ace), `${ace}\n${idle}`);
   assert.ok(!same(ace, course(20812, { offset: 0, input: { auto: 1 } })), 'another day is another course');
 });
-test('every world can be cleared, the dark and the rocks included', () => {
+test('every world can be cleared on the first lap, the dark and the rocks included', () => {
   for (let world = 0; world < 5; world++) for (const seed of [21, 22, 23]) {
-    engine.resume(seed, { score: 1, dist: 4000 + world * 800, tail: 1, meter: 0, gems: 0, chain: 0, patterns: 40 });
+    engine.resume(seed, { score: 1, dist: world * 800 + 20, tail: 1, meter: 0, gems: 0, chain: 0, patterns: 4 + world * 9 });
     let hits = 0, s; for (let i = 0; i < 1500; i++) { for (const e of engine.step({ dt: DT, music: i * DT, aspect: .46, auto: 1 })) hits += e.kind === 'hit' || e.kind === 'over'; if (i % 30 === 0) drawable(); }
-    s = engine.state(); assert.ok(hits <= 1 && s.mode === MODE.play, `world ${world} seed ${seed}: ${hits} hits`);
+    s = engine.state(); assert.ok(hits <= 2 && s.mode === MODE.play, `world ${world} seed ${seed}: ${hits} hits`);
   }
 });

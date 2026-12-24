@@ -16,6 +16,11 @@ pub const E_RING: u32 = 2
 pub const E_THORN: u32 = 3
 pub const E_PILLAR: u32 = 4
 pub const E_ROCK: u32 = 5
+pub const E_GOLD: u32 = 6
+/// The serpent at the end of each world: its body, and the head you ram to beat it.
+pub const E_COIL: u32 = 7
+pub const E_HEAD: u32 = 8
+pub const COILS: u64 = 24
 
 /// Metres of river per world, and the two worlds with rules of their own.
 pub const WORLD: f32 = 800.0
@@ -32,6 +37,23 @@ pub const EV_NEAR: u32 = 6
 pub const EV_BIOME: u32 = 7
 pub const EV_OVER: u32 = 8
 pub const EV_READY: u32 = 9
+pub const EV_BOSS: u32 = 10
+pub const EV_SLAIN: u32 = 11
+pub const EV_GOLD: u32 = 12
+pub const EV_RAM: u32 = 13
+
+// Tuning. `npm run balance` shows what a change does to four kinds of player.
+/// Nearest any thorn's centre comes to the marked lane.
+pub const GAP: f32 = 2.85
+/// Tail lost to a hit: less in the first world, which is there to teach.
+pub const HURT: f32 = 0.3
+pub const HURT_FIRST: f32 = 0.2
+/// Tail won back by a gem and a hoop.
+pub const HEAL_GEM: f32 = 0.001
+pub const HEAL_HOOP: f32 = 0.006
+/// Surge earned by a gem and a hoop.
+pub const CHARGE_GEM: f32 = 0.01
+pub const CHARGE_HOOP: f32 = 0.03
 
 @repr(C)
 @derive(Copy)
@@ -94,6 +116,7 @@ pub struct Game {
     crng: u32
     lamp: f32
     daily: u32
+    boss: u32
     ents: [Ent; 256]
     parts: [Part; 640]
     hx: [f32; 512]
@@ -137,7 +160,19 @@ fn crnds(mut g: Game) -> f32 { crnd(mut g) * 2.0 - 1.0 }
 fn pattern_seed(seed: u32, pats: u32) -> u32 { hash_u(seed ^ (pats * 2654435769)) }
 
 /// Cruising speed that far into a flight.
-fn cruise(dist: f32) -> f32 { 24.0 + 17.0 * sat(dist / 6000.0) }
+fn cruise(dist: f32) -> f32 { 25.0 + 23.0 * sat(dist / 2600.0) + 16.0 * sat((dist - 2600.0) / 7000.0) }
+/// How crowded the course is: 0 for most of the first world, 1 after two worlds, up to 2.
+fn heat(z: f32) -> f32 { sat((z - 500.0) / 1500.0) + sat((z - 2000.0) / 4700.0) }
+/// Seconds between one step of a pattern and the next. This is what makes the game harder: speed
+/// alone doesn't, because the gaps stretch with it. Each value is a fraction of a beat.
+fn pace(z: f32) -> f32 {
+    if z < 1600.0 { 0.25 } else { if z < 3200.0 { 0.1875 } else { if z < 5600.0 { 0.15625 } else {
+        // Past 9 km it only tightens: every flight ends somewhere.
+        if z < 9000.0 { 0.125 } else { maxf(0.125 * 9000.0 / z, 0.05) }
+    } } }
+}
+/// How far thorns stay from the marked lane.
+fn gap(hot: f32) -> f32 { GAP + 0.9 * (1.0 - sat(hot)) }
 pub fn world_at(z: f32) -> u32 { floorf(z / WORLD).to_u32() % 5 }
 
 fn emit(mut g: Game, kind: u32, value: f32) {
@@ -186,11 +221,12 @@ fn reset(mut g: Game, seed: u32, state: u32) {
     let keep = g.state == TITLE && state == PLAY && g.dist > 1.0
     g.rng = seed
     g.seed = seed
+    g.boss = 0
     g.boost = 0.0
     g.spin = 0.0
     g.lamp = 1.0
     g.score = 0.0
-    g.tail = 0.5
+    g.tail = 0.65
     g.meter = 0.0
     g.surge = 0.0
     g.combo = 0
@@ -203,7 +239,7 @@ fn reset(mut g: Game, seed: u32, state: u32) {
     g.hurt = 0.0
     g.shake = 0.0
     g.pats = 0
-    g.speed = 24.0
+    g.speed = 25.0
     g.lane_x = 0.0
     g.lane_y = 4.5
     g.state = state
@@ -271,83 +307,83 @@ fn lane_to(mut g: Game, reach: f32) {
 /// first step is moved onto the beat, so gems arrive in time with the music.
 fn lay(mut g: Game) {
     g.crng = pattern_seed(g.seed, g.pats)
-    let sp = cruise(g.next_z) * 0.25
+    let sp = cruise(g.next_z) * pace(g.next_z)
     let eta = g.music + (g.next_z - g.dist) / g.speed
     // The daily course can't move to suit one player's music.
     if g.daily == 0 { g.next_z += (1.0 - fract(eta * 2.0)) * 0.5 * g.speed }
-    let hard = sat(g.next_z / 3200.0)
+    let hot = heat(g.next_z)
     let z = g.next_z
     let r = g.range
-    let kind: u32 = 0
-    if g.pats >= 2 {
-        kind = (crnd(mut g) * 7.0).to_u32()
-        if g.pats % 5 == 2 { kind = 1 }
-    }
-    if g.pats == 1 { kind = 1 }
+    let here = g.next_z / WORLD
+    let kind: u32 = if g.pats < 2 { g.pats } else { (crnd(mut g) * 7.0).to_u32() }
     if world_at(g.next_z) == EMBER && crnd(mut g) < 0.6 { kind = 7 }
+    // The last stretch of every world belongs to its serpent.
+    let world = floorf(here).to_u32() + 1
+    if here - floorf(here) > 0.72 && g.boss != world {
+        g.boss = world
+        kind = 8
+    }
     let steps: f32 = 12.0
     let x0 = g.lane_x
     let y0 = g.lane_y
+    // How often the safe lane jumps: every third step at first, every second when it's hot.
+    let hop: u64 = if hot > 0.8 { 2 } else { 3 }
     if kind == 0 {
-        // A corkscrew of gems.
+        // A corkscrew of gems, with thorns on the far side of the turn.
         let ph = crnd(mut g)
         let turn = if crnd(mut g) < 0.5 { 1.0 } else { -1.0 }
         for i in 0..14 {
             let k = i.to_f32() / 14.0
             let e = sat(k * 4.0)
-            let x = mix(x0, r * 0.62 * cost(ph + turn * k * 1.25), e)
-            let y = mix(y0, 5.2 + 2.7 * sint(ph + turn * k * 1.25), e)
-            spawn(mut g, E_GEM, x, y, z + sp * i.to_f32(), 0.8, 0.0)
+            let a = ph + turn * k * mix(1.25, 2.0, sat(hot))
+            let x = mix(x0, r * 0.62 * cost(a), e)
+            let y = mix(y0, 5.2 + 2.7 * sint(a), e)
+            let at = z + sp * i.to_f32()
+            spawn(mut g, E_GEM, x, y, at, 0.8, 0.0)
+            if g.pats > 0 && i > 3 && i % 2 == 0 { spawn(mut g, E_THORN, r * -0.3 * cost(a), 5.2 - 1.4 * sint(a), at, 1.2 + 0.3 * hot, 0.0) }
             g.lane_x = x
             g.lane_y = y
         }
         steps = 14.0
-        if g.pats > 5 { spawn(mut g, E_THORN, 0.0, 5.2, z + sp * 8.0, 1.3 + hard * 0.4, 0.0) }
     }
     if kind == 1 {
-        // Hoops to thread, with gems between them.
+        // Hoops to thread, guarded in between.
         for i in 0..4 {
-            lane_to(mut g, r * 0.75)
-            let at = z + sp * (i.to_f32() * 4.0)
+            lane_to(mut g, r * 0.8)
+            let at = z + sp * (i.to_f32() * 3.0)
             let lx = g.lane_x
             let ly = clampf(g.lane_y, 3.0, 8.0)
             spawn(mut g, E_RING, lx, ly, at, 2.5, 0.0)
             spawn(mut g, E_GEM, lx, ly, at + sp, 0.8, 0.0)
-            spawn(mut g, E_GEM, lx, ly, at + sp * 2.0, 0.8, 0.0)
+            guard(mut g, lx, ly, at + sp, hot)
         }
-        steps = 16.0
     }
     if kind == 2 || kind == 6 {
-        // A thorn thicket. The gems mark a lane that is always clear.
+        // A thorn thicket. The gems mark a lane that is always clear, but never by much.
         for i in 0..12 {
-            if i % 3 == 0 { lane_to(mut g, r * 0.6) }
+            if i % hop == 0 { lane_to(mut g, r * 0.7) }
             let at = z + sp * i.to_f32()
             let lx = g.lane_x
             let ly = g.lane_y
             spawn(mut g, E_GEM, lx, ly, at, 0.8, 0.0)
-            let many: u64 = if crnd(mut g) < hard { 2 } else { 1 }
-            for _j in 0..many {
-                let a = crnd(mut g)
-                let d = 3.9 + 2.6 * crnd(mut g) - hard * 0.5
-                let x = lx + cost(a) * d
-                let y = ly + sint(a) * d
-                if y > 0.8 && y < 10.5 { spawn(mut g, E_THORN, x, y, at, 1.05 + 0.4 * crnd(mut g), 0.0) }
-            }
+            guard(mut g, lx, ly, at, hot)
+            if i == 6 { gild(mut g, lx, ly, at) }
         }
     }
     if kind == 7 {
         // Ember Hills: rocks fall out of the sky. A ring on the water shows where each will land.
         for i in 0..12 {
-            if i % 3 == 0 { lane_to(mut g, r * 0.6) }
+            if i % hop == 0 { lane_to(mut g, r * 0.7) }
             let at = z + sp * i.to_f32()
             let lx = g.lane_x
             let ly = g.lane_y
             spawn(mut g, E_GEM, lx, ly, at, 0.8, 0.0)
             let side = if crnd(mut g) < 0.5 { 1.0 } else { -1.0 }
-            let gap = 3.7 + 2.4 * crnd(mut g)
+            let side_gap = gap(hot) + 1.8 * crnd(mut g)
             let y = clampf(ly + crnds(mut g) * 1.5, 2.0, 8.0)
             let lean = crnds(mut g)
-            if i % 2 == 1 || hard > 0.5 { spawn(mut g, E_ROCK, lx + side * gap, y, at, 1.25, lean) }
+            spawn(mut g, E_ROCK, lx + side * side_gap, y, at, 1.25, lean)
+            if crnd(mut g) < hot * 0.6 { spawn(mut g, E_ROCK, lx - side * (side_gap + 0.6), y, at, 1.25, 0.0 - lean) }
         }
     }
     if kind == 3 {
@@ -355,55 +391,113 @@ fn lay(mut g: Game) {
         let side = if crnd(mut g) < 0.5 { 1.0 } else { -1.0 }
         for i in 0..5 {
             let at = z + sp * (i.to_f32() * 3.0)
-            let px = side * r * 0.3
-            spawn(mut g, E_PILLAR, px, 0.0, at, 1.25, 0.0)
-            if hard > 0.35 { spawn(mut g, E_PILLAR, side * (r * 0.3 + 5.4), 0.0, at + sp, 1.25, 0.0) }
+            let px = side * r * 0.22
+            spawn(mut g, E_PILLAR, px, 0.0, at, 1.35, 0.0)
+            if hot > 0.3 { spawn(mut g, E_PILLAR, side * (r * 0.22 + 4.6), 0.0, at, 1.35, 0.0) }
             for k in 0..3 {
                 let h = (k.to_f32() - 1.0) * 0.5
-                let gx = px - side * 3.6
-                g.lane_y = clampf(g.lane_y + crnds(mut g) * 0.9, 2.4, 7.0)
+                let gx = px - side * (gap(hot) + 0.4)
+                g.lane_y = clampf(g.lane_y + crnds(mut g) * 1.4, 2.4, 7.6)
                 let ly = g.lane_y
-                spawn(mut g, E_GEM, gx + side * absf(h) * 1.2, ly, at + sp * h * 1.6, 0.8, 0.0)
+                spawn(mut g, E_GEM, gx + side * absf(h) * 0.8, ly, at + sp * h * 1.6, 0.8, 0.0)
                 g.lane_x = gx
+            }
+            if hot > 0.5 {
+                let gx = g.lane_x
+                let ly = g.lane_y
+                spawn(mut g, E_THORN, gx, if ly > 5.0 { ly - 3.4 } else { ly + 3.4 }, at + sp * 0.8, 1.15, 0.0)
             }
             side = 0.0 - side
         }
         steps = 15.0
     }
     if kind == 4 {
-        // Thorns that swing across the river.
-        for i in 0..6 {
-            let at = z + sp * (i.to_f32() * 2.0)
+        // Thorns that swing across the river: a high one and a low one once it's hot.
+        for i in 0..8 {
+            let at = z + sp * (i.to_f32() * 1.5)
             let y = 2.4 + 5.6 * crnd(mut g)
-            spawn(mut g, E_THORN, 0.0, y, at, 1.25, r * (0.5 + 0.35 * crnd(mut g)))
-            let gy = if y > 5.2 { y - 3.4 } else { y + 3.4 }
-            lane_to(mut g, r * 0.4)
+            spawn(mut g, E_THORN, 0.0, y, at, 1.35, r * (0.5 + 0.35 * crnd(mut g)))
+            let gy = if y > 5.2 { y - 3.2 } else { y + 3.2 }
+            if crnd(mut g) < hot * 0.7 {
+                let far = if y > 5.2 { gy - 3.2 } else { gy + 3.2 }
+                if far > 0.6 { spawn(mut g, E_THORN, 0.0, far, at, 1.2, r * 0.7) }
+            }
+            lane_to(mut g, r * 0.5)
             g.lane_y = gy
             let lx = g.lane_x
             spawn(mut g, E_GEM, lx, gy, at, 0.8, 0.0)
-            spawn(mut g, E_GEM, lx, gy, at + sp, 0.8, 0.0)
+            if i == 4 { gild(mut g, lx, gy, at + sp * 0.75) }
         }
     }
     if kind == 5 {
         // A wreath of thorns with a hoop at its heart.
-        for w in 0..2 {
-            lane_to(mut g, r * 0.6)
-            g.lane_y = clampf(g.lane_y, 4.4, 6.4)
+        for w in 0..3 {
+            lane_to(mut g, r * 0.7)
+            g.lane_y = clampf(g.lane_y, 3.8, 7.0)
             let lx = g.lane_x
             let ly = g.lane_y
-            let at = z + sp * (3.0 + w.to_f32() * 6.0)
-            for k in 0..3 { spawn(mut g, E_GEM, lx, ly, at - sp * (3.0 - k.to_f32()), 0.8, 0.0) }
+            let at = z + sp * (2.0 + w.to_f32() * 4.0)
+            for k in 0..2 { spawn(mut g, E_GEM, lx, ly, at - sp * (2.0 - k.to_f32()), 0.8, 0.0) }
             spawn(mut g, E_RING, lx, ly, at, 2.5, 0.0)
+            let wide = mix(4.3, 3.5, sat(hot))
             for k in 0..8 {
                 let a = k.to_f32() / 8.0 + 0.06
-                let y = ly + sint(a) * 4.5
-                if y > 0.6 { spawn(mut g, E_THORN, lx + cost(a) * 4.5, y, at, 1.1, 0.0) }
+                let y = ly + sint(a) * wide
+                if y > 0.6 { spawn(mut g, E_THORN, lx + cost(a) * wide, y, at, 1.1, 0.0) }
             }
         }
-        steps = 14.0
+        steps = 13.0
     }
-    g.next_z = z + sp * (steps + mix(3.0, 1.0, hard))
+    if kind == 8 {
+        // The serpent coils across the whole river. Fly through its loops, then ram its head.
+        let ph = crnd(mut g)
+        let turn = if crnd(mut g) < 0.5 { 1.0 } else { -1.0 }
+        let turns = mix(2.2, 3.4, sat(hot * 0.6))
+        for i in 0..COILS {
+            let k = i.to_f32() / COILS.to_f32()
+            let a = ph + turn * turns * k
+            let at = z + sp * 0.8 * i.to_f32()
+            let x = r * 0.55 * cost(a)
+            let y = 5.4 + 2.2 * sint(a)
+            // The first serpent has half a body: enough to learn on.
+            if world > 1 || i % 2 == 0 { spawn(mut g, E_COIL, x, y, at, 1.75, 0.0) }
+            if i % 2 == 1 { spawn(mut g, E_GEM, 0.0 - x, 10.8 - y, at, 0.8, 0.0) }
+        }
+        let end = z + sp * (0.8 * COILS.to_f32() + 3.0)
+        // Gems run straight into its mouth.
+        for i in 1..5 { spawn(mut g, E_GEM, 0.0, 5.4, end - sp * 0.55 * i.to_f32(), 0.8, 0.0) }
+        spawn(mut g, E_HEAD, 0.0, 5.4, end, 3.0, 0.0)
+        g.lane_x = 0.0
+        g.lane_y = 5.4
+        steps = 0.8 * COILS.to_f32() + 7.0
+    }
+    g.next_z = z + sp * (steps + mix(2.0, 0.5, sat(hot)))
     g.pats += 1
+}
+
+/// Thorns crowding the lane at one step: one at first, up to three when it's hottest. None ever
+/// comes closer than `gap`, so there is always a way through.
+fn guard(mut g: Game, lx: f32, ly: f32, at: f32, hot: f32) {
+    let many: u64 = 0
+    if crnd(mut g) < 0.4 + hot { many += 1 }
+    if crnd(mut g) < hot { many += 1 }
+    if crnd(mut g) < hot - 0.7 { many += 1 }
+    let a0 = crnd(mut g)
+    for j in 0..many {
+        let a = a0 + j.to_f32() * 0.37 + 0.08 * crnds(mut g)
+        let d = gap(hot) + (1.9 - 0.7 * sat(hot)) * crnd(mut g)
+        let size = 1.05 + 0.35 * crnd(mut g)
+        let y = ly + sint(a) * d
+        if y > 0.8 && y < 10.8 { spawn(mut g, E_THORN, lx + cost(a) * d, y, at, size, 0.0) }
+    }
+}
+
+/// A gold gem off the lane with a thorn beside it: big points, if you dare.
+fn gild(mut g: Game, lx: f32, ly: f32, at: f32) {
+    let side = if lx > 0.0 { -1.0 } else { 1.0 }
+    let y = clampf(ly + 2.2 * crnds(mut g), 2.0, 9.0)
+    spawn(mut g, E_GOLD, lx + side * 4.4, y, at, 0.9, 0.0)
+    spawn(mut g, E_THORN, lx + side * 6.6, y, at, 1.1, 0.0)
 }
 
 /// Where something is when it is `d` metres ahead. Paths follow distance, not time, so rocks and
@@ -412,7 +506,7 @@ pub fn ent_x(e: Ent, d: f32) -> f32 {
     if e.kind == E_ROCK { e.x + e.sweep * 0.1 * d } else { e.x + e.sweep * sint(d * 0.0085 + e.phase) }
 }
 pub fn ent_y(e: Ent, d: f32) -> f32 { if e.kind == E_ROCK { e.y + 0.5 * d } else { e.y } }
-fn deadly(kind: u32) -> bool { kind == E_THORN || kind == E_PILLAR || kind == E_ROCK }
+fn deadly(kind: u32) -> bool { kind == E_THORN || kind == E_PILLAR || kind == E_ROCK || kind == E_COIL }
 
 fn gain(mut g: Game, pts: f32) {
     let mult = 1.0 + (g.combo / 12).to_f32()
@@ -428,9 +522,9 @@ fn collect(mut g: Game, i: u64) {
     g.combo_t = 2.6
     g.lamp = minf(g.lamp + 0.14, 1.0)
     gain(mut g, 10.0)
-    g.tail = minf(g.tail + 0.011, 1.0)
+    g.tail = minf(g.tail + HEAL_GEM, 1.0)
     let was = g.meter
-    if g.surge <= 0.0 { g.meter = minf(g.meter + 0.03, 1.0) }
+    if g.surge <= 0.0 { g.meter = minf(g.meter + CHARGE_GEM, 1.0) }
     if was < 1.0 && g.meter >= 1.0 { emit(mut g, EV_READY, 0.0) }
     let c = g.combo
     let h = c.to_f32() * 0.045
@@ -445,7 +539,7 @@ fn strike(mut g: Game, i: u64) {
     let ey = if e.kind == E_PILLAR { g.py } else { ent_y(e, d) }
     if g.surge > 0.0 {
         g.ents[i].kind = E_NONE
-        gain(mut g, 100.0)
+        gain(mut g, 40.0)
         emit(mut g, EV_SMASH, 0.0)
         puff(mut g, ex, ey, e.z, 46, 19.0, rnd(mut g), 0.3, 0.7)
         g.shake = maxf(g.shake, 0.5)
@@ -454,7 +548,7 @@ fn strike(mut g: Game, i: u64) {
     }
     if g.inv > 0.0 || g.state != PLAY { return }
     g.ents[i].used = 1
-    g.tail -= 0.3
+    g.tail -= if g.dist < WORLD { HURT_FIRST } else { HURT }
     g.combo = 0
     g.inv = 1.8
     g.slow = 0.35
@@ -479,10 +573,30 @@ fn autopilot(mut g: Game) {
     for i in 0..NENT {
         let e = g.ents[i]
         let d = e.z - g.dist
-        if (e.kind == E_GEM || e.kind == E_RING) && d > 0.5 && d < best {
+        if (e.kind == E_GEM || e.kind == E_RING || e.kind == E_HEAD) && d > 0.5 && d < best {
             best = d
             g.tx = e.x
             g.ty = e.y
+        }
+    }
+    // Then lean away from whatever is about to pass through the dragon, or through its target.
+    for i in 0..NENT {
+        let e = g.ents[i]
+        let d = e.z - g.dist
+        if !deadly(e.kind) || d < -1.0 || d > g.speed * 0.3 { continue }
+        let room = e.r + 0.75
+        let tall = e.kind == E_PILLAR
+        let ex = ent_x(e, d)
+        let ey = ent_y(e, d)
+        let dx = g.px - ex
+        let dy = if tall { 0.0 } else { g.py - ey }
+        let q = maxf(std.f32.sqrt(dx * dx + dy * dy), 0.05)
+        let bx = g.tx - ex
+        let by = if tall { 0.0 } else { g.ty - ey }
+        let b = std.f32.sqrt(bx * bx + by * by)
+        if minf(q, b) < room {
+            g.tx = ex + dx / q * room * 1.15
+            if !tall { g.ty = ey + dy / q * room * 1.15 }
         }
     }
 }
@@ -578,7 +692,7 @@ fn step(mut g: Game, k: Input) {
         if g.combo_t <= 0.0 { g.combo = 0 }
     }
 
-    let pull = if g.surge > 0.0 { 8.0 } else { 3.1 }
+    let pull = if g.surge > 0.0 { 8.0 } else { 2.3 }
     for i in 0..NENT {
         let e = g.ents[i]
         if e.kind == E_NONE { continue }
@@ -586,6 +700,14 @@ fn step(mut g: Game, k: Input) {
         if d < -16.0 { g.ents[i].kind = E_NONE; continue }
         if e.kind == E_ROCK && d < 80.0 && d > 0.0 && rnd(mut g) < dt * 14.0 {
             puff(mut g, ent_x(e, d), ent_y(e, d) + 0.8, e.z, 1, 2.5, 0.06, 0.03, 0.8)
+        }
+        if e.kind == E_HEAD && e.used == 0 && d < 24.0 * cruise(e.z) * 0.2 + 70.0 {
+            g.ents[i].used = 1
+            emit(mut g, EV_BOSS, 0.0)
+        }
+        if e.kind == E_HEAD && e.used == 1 && d < g.speed * 1.5 {
+            g.ents[i].used = 2
+            emit(mut g, EV_RAM, 0.0)
         }
         if d > 26.0 { continue }
         let dx = ent_x(e, d) - g.px
@@ -599,6 +721,31 @@ fn step(mut g: Game, k: Input) {
             }
             if d < 1.4 && d > -2.5 && q < 1.9 { collect(mut g, i) }
         }
+        if e.kind == E_GOLD && d < 1.4 && d > -2.5 && q < 1.8 {
+            g.ents[i].kind = E_NONE
+            g.combo += 5
+            g.combo_t = 3.0
+            gain(mut g, 100.0)
+            if g.surge <= 0.0 { g.meter = minf(g.meter + 0.08, 0.99) }
+            emit(mut g, EV_GOLD, g.combo.to_f32())
+            puff(mut g, e.x, e.y, e.z + 1.0, 26, 11.0, 0.12, 0.04, 0.5)
+        }
+        if e.kind == E_HEAD && d < 2.5 && q < 3.4 {
+            g.ents[i].kind = E_NONE
+            g.combo += 10
+            g.combo_t = 4.0
+            gain(mut g, 1000.0)
+            g.tail = minf(g.tail + 0.1, 1.0)
+            if g.surge <= 0.0 { g.meter = 1.0 }
+            g.inv = maxf(g.inv, 1.0)
+            g.shake = 1.0
+            g.flash = 0.35
+            g.slow = 0.7
+            emit(mut g, EV_SLAIN, 1000.0 * minf(1.0 + (g.combo / 12).to_f32(), 9.0))
+            for w in 0..5 { puff(mut g, e.x, e.y, e.z + w.to_f32() * 2.0, 26, 26.0, w.to_f32() * 0.2, 0.2, 0.55) }
+            // Its body falls apart.
+            for m in 0..NENT { if g.ents[m].kind == E_COIL { g.ents[m].kind = E_NONE } }
+        }
         // A plane crossing this frame, so nothing is skipped at speed.
         let crossed = d <= 0.0 && e.used == 0
         if e.kind == E_RING && crossed {
@@ -608,9 +755,9 @@ fn step(mut g: Game, k: Input) {
                 g.combo_t = 3.0
                 gain(mut g, 50.0)
                 g.lamp = 1.0
-                g.tail = minf(g.tail + 0.03, 1.0)
+                g.tail = minf(g.tail + HEAL_HOOP, 1.0)
                 if g.surge <= 0.0 && g.meter < 1.0 {
-                    g.meter = minf(g.meter + 0.1, 1.0)
+                    g.meter = minf(g.meter + CHARGE_HOOP, 1.0)
                     if g.meter >= 1.0 { emit(mut g, EV_READY, 0.0) }
                 }
                 emit(mut g, EV_RING, g.combo.to_f32())

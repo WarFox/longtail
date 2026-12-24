@@ -4,7 +4,7 @@ import { createEngine, MODE } from './engine.js';
 import { createRenderer } from './renderer.js';
 import { createSound } from './sound.js';
 import { createControls } from './controls.js';
-import { createBoard } from './board.js';
+import { createBoard, SEASON } from './board.js';
 import { load, save } from './store.js';
 
 const $ = id => document.getElementById(id);
@@ -25,14 +25,14 @@ async function boot() {
   engine.reset(7, { mode: MODE.title });
 
   let screen = 'title', paused = false, ready = false, lockedUntil = 0, clock = 0;
-  let best = load('best', 0), day = null, seed = 0;
-  let shownScore = -1, multiplier = 1, surging = false, tipped = false;
+  let best = load('best-' + SEASON, 0), day = null, seed = 0;
+  let shownScore = -1, multiplier = 1, surging = false, tipped = false, fighting = false;
 
   // ── a flight in progress ──
   // Saved every second, so a page update, a refresh or a closed tab doesn't end it.
   let saved = null, savedAt = 0;
-  const usable = f => f && f.v === 1 && f.at > Date.now() - KEEP_FLIGHT_MS && [f.score, f.dist, f.tail, f.meter, f.gems, f.chain].every(Number.isFinite) && f.score > 0 && f.tail > 0 ? f : null;
-  function keep({ score, dist, tail, meter, gems, chain, patterns }) { savedAt = clock; saved = { v: 1, at: Date.now(), score, dist, tail, meter, gems, chain, patterns, seed, day, run: board.runId() }; save('flight', saved); }
+  const usable = f => f && f.v === SEASON && f.at > Date.now() - KEEP_FLIGHT_MS && [f.score, f.dist, f.tail, f.meter, f.gems, f.chain].every(Number.isFinite) && f.score > 0 && f.tail > 0 ? f : null;
+  function keep({ score, dist, tail, meter, gems, chain, patterns }) { savedAt = clock; saved = { v: SEASON, at: Date.now(), score, dist, tail, meter, gems, chain, patterns, seed, day, run: board.runId() }; save('flight', saved); }
   function forget() { saved = null; save('flight', null); }
   function offer(f) {
     if (screen !== 'title' || !usable(f) || saved?.at > f.at) return;
@@ -42,13 +42,15 @@ async function boot() {
     if (!ready) return;
     $('play').disabled = false; $('play').textContent = saved ? `Carry on from ${Math.floor(saved.score).toLocaleString()}` : 'Fly';
     show('fresh', saved); show('daily', !saved);
-    const d = load('daily'), done = d?.day === today();
+    const d = load('daily'), done = d?.day === today() && d.season === SEASON;
     $('daily-note').textContent = `${dayName(today())}, ${done ? `your best ${d.score.toLocaleString()}` : 'same course for everyone'}`;
   }
 
   // ── screens ──
-  const pop = (text, hint) => { const p = $('pop'); p.textContent = text; if (hint) p.append(Object.assign(document.createElement('small'), { textContent: hint })); p.classList.remove('on'); void p.offsetWidth; p.classList.add('on'); };
+  let poppedAt = 0;
+  const pop = (text, hint) => { poppedAt = clock; const p = $('pop'); p.textContent = text; if (hint) p.append(Object.assign(document.createElement('small'), { textContent: hint })); p.classList.remove('on'); void p.offsetWidth; p.classList.add('on'); };
   const enter = n => pop(...WORLDS[n % WORLDS.length]);
+  const groove = () => fighting ? 'boss' : multiplier > 2 ? 'hot' : 'play';
   function start(from, daily = false) {
     if (!ready || performance.now() < lockedUntil) return;
     const flight = usable(from);
@@ -58,7 +60,7 @@ async function boot() {
     const course = { daily: day !== null };
     board.started(flight?.run); sound.wake();
     if (flight) engine.resume(seed, { patterns: 6, ...flight }, course); else { forget(); engine.reset(seed, course); }
-    screen = 'play'; paused = false; multiplier = 1; surging = tipped = false; controls.drop();
+    screen = 'play'; paused = false; multiplier = 1; surging = tipped = fighting = false; controls.drop();
     show('title', false); show('over', false); show('hud', true); show('pause', true); $('mult').textContent = '';
     document.activeElement?.blur?.();
     sound.mix('play'); sound.clear(); sound.play('ready', .8, .75);
@@ -74,9 +76,9 @@ async function boot() {
     forget(); screen = 'over'; lockedUntil = performance.now() + 900;
     score = Math.floor(score);
     // The daily course keeps its own best, which starts again each day.
-    const flown = day, last = load('daily'), old = flown === null ? best : last?.day === flown ? last.score : 0;
+    const flown = day, last = load('daily'), old = flown === null ? best : last?.day === flown && last.season === SEASON ? last.score : 0;
     const top = score > old, mark = Math.max(score, old);
-    if (top) { if (flown === null) save('best', best = score); else save('daily', { day: flown, score }); }
+    if (top) { if (flown === null) save('best-' + SEASON, best = score); else save('daily', { day: flown, score, season: SEASON }); }
     sound.mix('over', .8); sound.dull();
     setTimeout(() => {
       if (screen !== 'over') return;
@@ -122,9 +124,14 @@ async function boot() {
     hit: () => { sound.play('hit'); sound.knock(); buzz(60); pop('Ouch!'); },
     surge: () => { sound.play('surge'); sound.mix('surge', .08); buzz([20, 30, 50]); pop('Surge!'); },
     smash: () => { sound.play('smash', .75, .9 + Math.random() * .3); buzz(20); },
-    near: () => { sound.play('near', .9); pop('Close!'); },
-    world: v => enter(v),
+    near: () => { sound.play('near', .9); if (clock - poppedAt > 2) pop('Close!'); },
+    // Let a win be read before the next world's name replaces it.
+    world: v => { if (fighting) { fighting = false; sound.mix(groove(), .3); } if (clock - poppedAt > 1.8) enter(v); else setTimeout(() => { if (screen === 'play' && !paused) enter(v); }, 1900); },
     ready: () => { sound.play('ready', .9); if (!tipped) { tipped = true; pop(controls.touching() ? 'Tap Surge!' : 'Press space!'); } },
+    gold: v => { sound.gem(v); sound.play('hoop', .5, 1.5); buzz(15); pop('Gold!'); },
+    boss: () => { sound.play('hit', .7, .6); buzz([40, 60, 40]); pop('Thorn serpent!', 'Dodge its body, then smash its face'); fighting = true; sound.mix(groove(), .3); },
+    ram: () => { sound.play('ready', 1, .75); pop('Ram it!', 'Fly into the gold target'); },
+    slain: v => { sound.play('smash', 1, .7); sound.play('surge'); buzz([60, 40, 120]); pop('Serpent smashed!', `+${v.toLocaleString()} and a full surge`); fighting = false; sound.mix(groove(), .3); },
     over: (v, state) => { sound.play('over'); buzz(150); ended(state); },
   };
   function hud(s) {
@@ -133,7 +140,7 @@ async function boot() {
     for (const b of surges) { b.style.setProperty('--m', s.meter); b.classList.toggle('ready', s.meter >= 1 && s.surge <= 0); }
     const m = Math.min(TOP_MULTIPLIER, 1 + Math.floor(s.combo / CHAIN_STEP)), now = s.surge > 0;
     if (m !== multiplier) $('mult').textContent = m > 1 ? '×' + m : '';
-    if (!now && (m !== multiplier || surging)) sound.mix(m > 2 ? 'hot' : 'play', .4);
+    if (!now && (m !== multiplier || surging)) { multiplier = m; sound.mix(groove(), .4); }
     multiplier = m; surging = now;
   }
 

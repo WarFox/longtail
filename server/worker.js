@@ -1,6 +1,6 @@
 // Longtail's leaderboard. The page itself is served from web/ as static assets.
 //   POST /api/run    -> { run }          a signed start time, taken when a flight begins
-//   POST /api/score  { run, player, name, score, gems, chain, day } -> board
+//   POST /api/score  { run, player, name, score, gems, chain, day, season } -> board
 //                    `day` is set for a daily flight: days since 1970, UTC
 //   POST /api/name   { player, name }    -> board
 //   POST /api/board  { player }          -> board
@@ -9,6 +9,8 @@ const json = (data, status = 200) => Response.json(data, { status, headers: { 'c
 const bad = (error, status = 400) => json({ error }, status);
 const enc = new TextEncoder();
 const hex = b => [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join('');
+// Raise with SEASON in web/board.js when a change to the rules makes old scores unfair.
+const SEASON = 2;
 const TOP = 10, MAX_AGE = 2 * 3600e3;
 const BLOCKED = /fuck|shit|cunt|nigg|fagg|rape|hitler|nazi|bitch|whore|slut/;
 
@@ -31,8 +33,8 @@ async function board(env, player) {
   const today = dayOf(Date.now()), me = player || '';
   // `daily IS ?` matches NULL too, so one query serves both boards. One row per player: SQLite
   // takes `name` from the row that holds the MAX.
-  const top = day => env.DB.prepare('SELECT player, name, MAX(score) AS score FROM runs WHERE daily IS ? GROUP BY player ORDER BY score DESC, at LIMIT ?').bind(day, TOP);
-  const place = day => env.DB.prepare('WITH mine AS (SELECT MAX(score) AS best FROM runs WHERE player = ?1 AND daily IS ?2) SELECT best, (SELECT 1 + COUNT(DISTINCT player) FROM runs WHERE daily IS ?2 AND score > best) AS rank FROM mine').bind(me, day);
+  const top = day => env.DB.prepare('SELECT player, name, MAX(score) AS score FROM runs WHERE season = ? AND daily IS ? GROUP BY player ORDER BY score DESC, at LIMIT ?').bind(SEASON, day, TOP);
+  const place = day => env.DB.prepare('WITH mine AS (SELECT MAX(score) AS best FROM runs WHERE player = ?1 AND daily IS ?2 AND season = ?3) SELECT best, (SELECT 1 + COUNT(DISTINCT player) FROM runs WHERE daily IS ?2 AND season = ?3 AND score > best) AS rank FROM mine').bind(me, day, SEASON);
   const [a, b, c, d] = (await env.DB.batch([top(today), place(today), top(null), place(null)])).map(r => r.results);
   const one = (rows, [p]) => ({ rows: rows.map(x => ({ name: x.name, score: x.score, me: x.player === player })), rank: p.best === null ? null : p.rank });
   return { daily: one(a, b), endless: one(c, d) };
@@ -61,13 +63,14 @@ async function api(req, env, path) {
   const ms = Date.now() - t;
   if (ms > MAX_AGE) return bad('that flight is too old', 403);
   if (!whole(b.score, 1e8) || !whole(b.gems, 1e6) || !whole(b.chain, 1e6)) return bad('bad score');
+  if (b.season !== SEASON) return bad('The game has been updated. Reload the page to rank your flights.', 409);
   const day = b.day ?? null;
   if (day !== null && day !== dayOf(+t)) return bad("That daily flight is over. Today's is a new course.", 409);
-  // No flight can earn faster than this. The best measured run makes about 520 points a second.
+  // No flight can earn faster than this. `npm run balance` prints the best rate the test players reach.
   const s = ms / 1000;
-  if (b.score > 500 + s * 1000 || b.gems > 10 + s * 8 || b.chain > 20 + s * 12) return bad("That score came in faster than a dragon can fly, so it wasn't saved.", 403);
+  if (b.score > 2000 + s * 5000 || b.gems > 10 + s * 8 || b.chain > 40 + s * 20) return bad("That score came in faster than a dragon can fly, so it wasn't saved.", 403);
   await env.DB.batch([
-    env.DB.prepare('INSERT OR IGNORE INTO runs (id, player, name, score, gems, chain, at, daily) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').bind(id, player, name, b.score, b.gems, b.chain, Date.now(), day),
+    env.DB.prepare('INSERT OR IGNORE INTO runs (id, player, name, score, gems, chain, at, daily, season) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)').bind(id, player, name, b.score, b.gems, b.chain, Date.now(), day, SEASON),
     env.DB.prepare('UPDATE runs SET name = ? WHERE player = ?').bind(name, player)]);
   return json(await board(env, player));
 }

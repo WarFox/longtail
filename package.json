@@ -8,6 +8,7 @@
     "build": "scripts/build.sh",
     "check": "scripts/blood.sh check && scripts/blood.sh lint",
     "test": "scripts/blood.sh test --engine vm && node --test tests/game.test.mjs",
+    "balance": "node scripts/balance.mjs",
     "e2e": "playwright test",
     "dev": "wrangler d1 migrations apply DB --local && wrangler dev --var RUN_SECRET:local-only",
     "deploy": "scripts/deploy.sh"

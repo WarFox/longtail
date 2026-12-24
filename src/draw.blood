@@ -218,6 +218,25 @@ fn course(g: Game, mut o: [f32], mut c: [u32]) {
             let hit = if e.used == 1 { 1.0 + 0.16 * maxf(zr, 0.0) } else { 1.0 }
             inst(mut o, mut c, M_RING, v3(x, e.y, zr), hit * inn * (1.0 + 0.05 * g.beat), 0.0, 0.0, g.t * 1.3, 0.0, hue(g.t * 0.12 + e.phase), 1.4)
         }
+        if e.kind == E_GOLD {
+            inst(mut o, mut c, M_GEM, v3(x, e.y + 0.2 * sint(g.t * 0.8 + e.phase), zr), 1.55 * inn * (1.0 + 0.12 * g.beat), g.t * 4.0, 0.25, 0.0, 0.0, v3(1.0, 0.62, 0.03), 2.6)
+        }
+        if e.kind == E_COIL {
+            // It rears up out of the river, then ripples toward the head as it breathes.
+            let up = back_out((150.0 + zr) / 45.0)
+            let ripple = 1.0 + 0.14 * sint(e.z * 0.05 - g.t * 1.1)
+            inst(mut o, mut c, M_THORN, v3(x, mix(-5.0, e.y, up), zr), 1.35 * inn * ripple * (1.0 - smooth(0.8, 4.5, zr)), e.z * 0.3 + g.t * 0.5, g.t * 0.4, 0.0, 0.0, v3(0.72, 0.1, 1.0), 1.7)
+        }
+        if e.kind == E_HEAD && zr < 6.0 {
+            let sway = 0.35 * sint(g.t * 0.5)
+            // Gold means good here, so the head wears a gold target that closes in as you near.
+            let near = sat((90.0 + zr) / 90.0)
+            let beat = 1.0 + 0.12 * g.beat
+            let gold = v3(1.0, 0.66, 0.06)
+            inst(mut o, mut c, M_RING, v3(x, e.y, zr + 3.2), mix(3.4, 1.35, near) * inn * beat, 0.0, 0.0, g.t * 2.0, 0.0, gold, 2.4)
+            inst(mut o, mut c, M_RING, v3(x, e.y, zr + 3.4), mix(2.2, 0.8, near) * inn * beat, 0.0, 0.0, g.t * -3.0, 0.0, gold, 2.4)
+            inst(mut o, mut c, M_HEAD, v3(x, mix(-7.0, e.y - 0.4, back_out((165.0 + zr) / 50.0)), zr), 3.3 * inn * (1.0 + 0.05 * g.beat), 3.14159 + sway, 0.12 * sint(g.t * 0.7), 0.1 * sint(g.t * 0.4), 0.0, v3(0.5, 0.05, 0.95), 1.3)
+        }
         if e.kind == E_THORN {
             // Once passed, thorns shrink away so they never hide the dragon.
             let pulse = (1.0 + 0.08 * g.beat) * (1.0 - smooth(0.8, 4.5, zr))
