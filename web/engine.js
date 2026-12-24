@@ -40,6 +40,8 @@ export async function createEngine(bytes) {
     models: floats(models, modelStarts[meshCount] * 8).slice(),
     reset(seed, { mode = MODE.play, daily = false } = {}) { B.lt_reset(game, 1, seed >>> 0, mode, +daily); },
     resume(seed, flight, { daily = false } = {}) { floats(scratch, FLIGHT.length).set(FLIGHT.map(k => flight[k])); B.lt_resume(game, 1, seed >>> 0, +daily, scratch, FLIGHT.length); },
+    /** Dresses the game: 0 for none, 1 Christmas, 2 New Year. Never changes the rules. */
+    festive(season) { B.lt_festive(game, 1, season); },
     /** Advances the game and returns what happened as `{ kind, value }`. */
     step(input) {
       floats(scratch, INPUT.length).set(INPUT.map(k => input[k] || 0));

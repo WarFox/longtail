@@ -162,7 +162,14 @@ fn garden(g: Game, mut o: [f32], mut c: [u32]) {
             if pick < 0.56 {
                 inst(mut o, mut c, M_FLOWER, v3(x, y, zr), pop * (1.5 + 2.4 * big), yaw, sway, sway, smooth(0.25, 1.0, open), col, 0.3)
             } else { if pick < 0.86 {
-                inst(mut o, mut c, M_TREE, v3(x, y, zr), pop * (1.3 + 1.8 * big), yaw, sway * 0.4, 0.0, 0.0, col.lerp(paint(b, 9), 0.25), 0.05)
+                let size = pop * (1.3 + 1.8 * big)
+                let leaves = col.lerp(paint(b, 9), 0.25)
+                if g.festive == CHRISTMAS {
+                    // Evergreens and frosted trees, each with a star.
+                    leaves = if rnd2(id, kk + 6) < 0.5 { rgb(0x0f7a3c) } else { rgb(0xeaf6ff) }
+                    inst(mut o, mut c, M_GEM, v3(x + 0.05 * size, y + 3.75 * size, zr), 0.3 * size, g.t * 1.5 + yaw, 0.0, 0.0, 0.0, v3(1.0, 0.72, 0.08), 2.4)
+                }
+                inst(mut o, mut c, M_TREE, v3(x, y, zr), size, yaw, sway * 0.4, 0.0, 0.0, leaves, 0.05)
             } else {
                 inst(mut o, mut c, M_SHROOM, v3(x, y, zr), pop * (1.2 + 2.3 * big), yaw, sway * 0.6, 0.0, 0.0, col, 0.25)
             } }
@@ -215,11 +222,14 @@ fn course(g: Game, mut o: [f32], mut c: [u32]) {
             inst(mut o, mut c, M_GEM, v3(x, e.y + 0.15 * sint(g.t * 0.6 + e.phase), zr), s * inn, g.t * 2.6 + e.z * 0.12, 0.25, 0.0, 0.0, hue(h), 1.5)
         }
         if e.kind == E_RING {
-            let hit = if e.used == 1 { 1.0 + 0.16 * maxf(zr, 0.0) } else { 1.0 }
+            // It swells as you pass through, and is gone before it reaches the camera.
+            let hit = if e.used == 1 { (1.0 + 0.16 * maxf(zr, 0.0)) * (1.0 - smooth(2.5, 8.0, zr)) } else { 1.0 }
             inst(mut o, mut c, M_RING, v3(x, e.y, zr), hit * inn * (1.0 + 0.05 * g.beat), 0.0, 0.0, g.t * 1.3, 0.0, hue(g.t * 0.12 + e.phase), 1.4)
         }
         if e.kind == E_GOLD {
-            inst(mut o, mut c, M_GEM, v3(x, e.y + 0.2 * sint(g.t * 0.8 + e.phase), zr), 1.55 * inn * (1.0 + 0.12 * g.beat), g.t * 4.0, 0.25, 0.0, 0.0, v3(1.0, 0.62, 0.03), 2.6)
+            let prize = if g.festive == CHRISTMAS { M_GIFT } else { M_GEM }
+            let wrap = if g.festive == CHRISTMAS { hue(e.phase).lerp(v3(1.0, 0.05, 0.1), 0.6) } else { v3(1.0, 0.62, 0.03) }
+            inst(mut o, mut c, prize, v3(x, e.y + 0.2 * sint(g.t * 0.8 + e.phase), zr), 1.55 * inn * (1.0 + 0.12 * g.beat), g.t * 4.0, 0.25, 0.0, 0.0, wrap, if g.festive == CHRISTMAS { 0.9 } else { 2.6 })
         }
         if e.kind == E_COIL {
             // It rears up out of the river, then ripples toward the head as it breathes.
@@ -235,6 +245,8 @@ fn course(g: Game, mut o: [f32], mut c: [u32]) {
             let gold = v3(1.0, 0.66, 0.06)
             inst(mut o, mut c, M_RING, v3(x, e.y, zr + 3.2), mix(3.4, 1.35, near) * inn * beat, 0.0, 0.0, g.t * 2.0, 0.0, gold, 2.4)
             inst(mut o, mut c, M_RING, v3(x, e.y, zr + 3.4), mix(2.2, 0.8, near) * inn * beat, 0.0, 0.0, g.t * -3.0, 0.0, gold, 2.4)
+            // You would even say it glows.
+            if g.festive == CHRISTMAS { inst(mut o, mut c, M_GEM, v3(x, e.y - 0.3, zr + 5.6), 1.15 * inn, 0.0, 0.0, 0.0, 0.0, v3(1.0, 0.03, 0.04), 4.0) }
             inst(mut o, mut c, M_HEAD, v3(x, mix(-7.0, e.y - 0.4, back_out((165.0 + zr) / 50.0)), zr), 3.3 * inn * (1.0 + 0.05 * g.beat), 3.14159 + sway, 0.12 * sint(g.t * 0.7), 0.1 * sint(g.t * 0.4), 0.0, v3(0.5, 0.05, 0.95), 1.3)
         }
         if e.kind == E_THORN {
@@ -291,8 +303,10 @@ fn spine(g: Game, s: f32) -> V3 {
     let f = at - i
     let a = (i.to_u32() % 512).to_u64()
     let b = ((i.to_u32() + 1) % 512).to_u64()
-    let x = mix(g.hx[a], g.hx[b], f)
-    let y = mix(g.hy[a], g.hy[b], f)
+    // The path is only written up to the head, so the next point along may not exist yet.
+    let ahead = i.to_u32() + 1 > g.hist_i
+    let x = mix(g.hx[a], if ahead { g.px } else { g.hx[b] }, f)
+    let y = mix(g.hy[a], if ahead { g.py } else { g.hy[b] }, f)
     let w = smooth(0.0, 5.0, s)
     let quick = g.t * (0.55 + 0.35 * g.boost)
     v3(x + w * 0.75 * sint(quick - s * 0.115), maxf(y + w * 0.42 * sint(quick * 1.31 - s * 0.14 + 0.2), 0.45), s)
@@ -316,6 +330,11 @@ fn dragon(g: Game, mut o: [f32], mut c: [u32], mut ib: [f32], mut n: u64) {
     let len = 3.0 + 11.0 * g.tail_vis
     let bump = 1.0 + 0.04 * g.beat
     inst(mut ib, mut c, M_HEAD, v3(g.px, g.py, -0.35), 1.12 * bump, clampf(g.vx * -0.03, -0.6, 0.6), g.pitch, roll, 0.0, hide_col(g, 0.0), hot * 0.5)
+    if g.festive > 0 {
+        let hat = if g.festive == CHRISTMAS { M_SANTA } else { M_PARTY }
+        let felt = if g.festive == CHRISTMAS { v3(0.95, 0.03, 0.05) } else { hue(g.t * 0.2) }
+        inst(mut ib, mut c, hat, v3(g.px, g.py, -0.35), 1.12 * bump, clampf(g.vx * -0.03, -0.6, 0.6), g.pitch, roll, 0.0, felt, 0.5)
+    }
 
     let rings: u64 = 60
     let sides: u64 = 10
@@ -450,14 +469,17 @@ fn sparks(g: Game, mut o: [f32]) -> u64 {
         spark(mut o, mut n, v3(p.x, p.y, g.dist - p.z), p.size * (0.4 + 0.6 * k), c, k)
     }
     let warm = paint(g.biome, 7)
-    for i in 0..110 {
+    let flakes: u64 = if g.festive == CHRISTMAS { 155 } else { 110 }
+    for i in 0..flakes {
         let id = i.to_u32()
         let z0 = rnd2(id, 1) * 130.0
         let rel = fract((z0 - g.dist) / 130.0) * 130.0 - 12.0
         let x = (rnd2(id, 2) - 0.5) * 52.0 + 2.0 * sint(g.t * 0.12 + rnd2(id, 3))
         let y = 0.8 + 15.0 * fract(rnd2(id, 4) - g.t * 0.018) + 0.7 * sint(g.t * 0.2 + rnd2(id, 5))
         let c = warm.lerp(hue(rnd2(id, 6)), 0.4)
-        spark(mut o, mut n, v3(x, y, 0.0 - rel), 0.13 + 0.12 * rnd2(id, 7), c, 0.75)
+        if g.festive == CHRISTMAS { spark(mut o, mut n, v3(x, y, 0.0 - rel), 0.16 + 0.14 * rnd2(id, 7), v3(0.85, 0.93, 1.0), 0.95) } else {
+            spark(mut o, mut n, v3(x, y, 0.0 - rel), 0.13 + 0.12 * rnd2(id, 7), c, 0.75)
+        }
     }
     n
 }
@@ -483,18 +505,20 @@ pub fn lt_draw(gs: [Game], mut u: [f32], mut ib: [f32], mut c: [u32], mut skin: 
 fn draw(g: Game, mut u: [f32], mut ib: [f32], mut c: [u32], mut skin: [f32], mut pts: [f32]) {
     camera(g, mut u)
     let b = g.biome
-    let sun = v3(sunny(b, 0), sunny(b, 1), -1.0).norm()
-    put4(mut u, 6, sun, sunny(b, 2))
+    // New Year's fireworks need a night sky. The land keeps its own colours.
+    let sb = if g.festive == NEW_YEAR { 4.2 } else { b }
+    let sun = v3(sunny(sb, 0), sunny(sb, 1), -1.0).norm()
+    put4(mut u, 6, sun, sunny(sb, 2))
     let dark = darkness(g)
     let sky = 1.0 - 0.84 * dark
-    put4(mut u, 7, paint(b, 0).scale(sky), g.flash * (1.0 - 0.7 * g.calm))
-    put4(mut u, 8, paint(b, 1).scale(sky), g.hurt)
-    put4(mut u, 9, paint(b, 2).scale(1.0 - 0.5 * dark), g.beat)
+    put4(mut u, 7, paint(sb, 0).scale(sky), g.flash * (1.0 - 0.7 * g.calm))
+    put4(mut u, 8, paint(sb, 1).scale(sky), g.hurt)
+    put4(mut u, 9, paint(sb, 2).scale(1.0 - 0.5 * dark), g.beat)
     // The dragon is a lantern. Gems feed it, so a good line is also the way you see.
     put4(mut u, 10, paint(b, 3), dark)
     put4(mut u, 11, paint(b, 4), 24.0 + 40.0 * g.lamp)
     put4(mut u, 12, paint(b, 5), 0.0)
-    put4(mut u, 13, paint(b, 6), 0.0)
+    put4(mut u, 13, paint(sb, 6), 0.0)
     put4(mut u, 14, paint(b, 9), 0.0)
     put4(mut u, 18, v3(g.px, g.py, 0.0), 3.0 + 11.0 * g.tail_vis)
     for i in 0..4 {

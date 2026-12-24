@@ -90,7 +90,7 @@ test('quality drops until play is smooth, and recovers on a phone capped at 30 f
 
 test('the daily flight keeps its own best and board, and carries on as a daily flight', async ({ page }) => {
   const errors = await open(page);
-  await page.tap('#daily'); await expect(page.locator('#pop')).toContainText('Daily flight');
+  await page.tap('#daily'); await expect(page.locator('#pop')).toContainText(/daily flight/i);
   await page.evaluate('for (let i = 0; i < 90; i++) longtail.step(1 / 60, 1)');
   await page.reload({ waitUntil: 'domcontentloaded' }); await page.waitForFunction('window.longtail'); await page.evaluate('longtail.manual = true');
   await expect(page.locator('#play')).toContainText('Carry on from', { timeout: 60000 }); await page.tap('#play');
@@ -100,6 +100,18 @@ test('the daily flight keeps its own best and board, and carries on as a daily f
   await page.reload({ waitUntil: 'domcontentloaded' });
   await expect(page.locator('#daily-note')).toContainText('your best', { timeout: 60000 });
   await expect(page.locator('#play')).toHaveText('Fly');
+  expect(errors).toEqual([]);
+});
+
+test('the season follows the calendar, and tapping the title tries on the others', async ({ page }) => {
+  const errors = await open(page), at = async date => { await page.clock.setFixedTime(new Date(date)); await page.reload({ waitUntil: 'domcontentloaded' }); await page.waitForFunction('window.longtail'); await page.evaluate('longtail.manual = true'); };
+  const line = page.locator('#tagline');
+  await at('2027-06-15T12:00:00'); await expect(line).toContainText('Grow your tail');
+  await at('2026-12-25T12:00:00'); await expect(line).toHaveText('Merry Christmas!');
+  await at('2026-12-31T12:00:00'); await expect(line).toHaveText('Happy New Year 2027!');
+  await at('2027-01-01T12:00:00'); await expect(line).toHaveText('Happy New Year 2027!');
+  for (let i = 0; i < 5; i++) await page.tap('#logo');
+  await expect(line).toContainText('Grow your tail');
   expect(errors).toEqual([]);
 });
 

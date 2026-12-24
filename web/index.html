@@ -20,6 +20,8 @@ button:focus-visible{outline:3px solid var(--cream);outline-offset:3px}
 .layer{position:fixed;inset:0;pointer-events:none;display:flex;flex-direction:column;align-items:center;padding:calc(18px + var(--t)) 20px calc(26px + var(--b));text-align:center;text-shadow:0 2px 14px #3a0f3f66}
 .layer button{pointer-events:auto}
 #title h1{font-size:clamp(60px,min(20vw,20vh),180px);transform:rotate(-4deg);margin:max(56px,5vh) 0 14px}
+#title #tagline.big{font-size:clamp(27px,8vw,46px);transform:rotate(-2deg)}
+#logo{pointer-events:auto;touch-action:manipulation}
 #title p,#over p{font-size:clamp(17px,2.2vw,21px);max-width:24em;text-wrap:balance}
 .go{background:var(--sun);color:var(--ink);font:800 21px Figtree,system-ui,sans-serif;padding:17px 44px;border-radius:99px;box-shadow:0 6px 0 #c4760a,0 14px 34px #3a0f3f55;text-shadow:none;transition:transform .12s,box-shadow .12s}
 .go.alt{background:var(--rose);color:var(--cream);box-shadow:0 6px 0 #a30f42,0 14px 34px #3a0f3f55;padding:11px 30px 12px;font-size:18px}.go.alt small{display:block;font-size:13px;font-weight:700}
@@ -87,9 +89,9 @@ button:focus-visible{outline:3px solid var(--cream);outline-offset:3px}
   <button class="surge r" aria-label="Surge, right"><span>Surge</span></button>
 </div>
 <div id="title" class="layer">
-  <h1 class="big">Longtail</h1>
+  <h1 class="big" id="logo">Longtail</h1>
   <div class="foot">
-    <p>Grow your tail. Wake the flowers. Mind the thorns.</p>
+    <p id="tagline">Grow your tail. Wake the flowers. Mind the thorns.</p>
     <button id="play" class="go" disabled>Tuning up</button>
     <button id="fresh" hidden>Start a new flight</button>
     <button id="daily" class="go alt" hidden>Daily flight<small id="daily-note"></small></button>

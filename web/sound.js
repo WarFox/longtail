@@ -3,11 +3,16 @@ const STEMS = [[0], [1], [2, 3], [4, 5], [6]]; // drums, bass, pad, arpeggio, le
 const MIX = { title: [0, 0, .8, .5, 0], play: [.8, .85, .75, .75, 0], hot: [.8, .85, .75, .75, .6], surge: [.95, .95, .6, .7, 1], boss: [.95, 1, 0, .35, 0], over: [0, 0, .8, .25, 0] };
 const FX = { gem: 0, hoop: 1, hit: 2, surge: 3, smash: 4, near: 5, over: 6, ready: 7 };
 const SCALE = [0, 2, 4, 7, 9]; // major pentatonic: every note fits every chord
+// Festive tunes for the gems, in semitones from D. Both are long out of copyright.
+const TUNES = {
+  1: [4, 4, 4, 4, 4, 4, 4, 7, 0, 2, 4, 5, 5, 5, 5, 5, 4, 4, 4, 4, 2, 2, 4, 2, 7, 4, 4, 4, 4, 4, 4, 4, 7, 0, 2, 4, 5, 5, 5, 5, 5, 4, 4, 4, 7, 7, 5, 2, 0], // Jingle Bells
+  2: [-5, 0, 0, 0, 4, 2, 0, 2, 4, 0, 0, 4, 7, 9, 9, 7, 4, 4, 0, 2, 0, 2, 4, 0, -3, -3, -5, 0], // Auld Lang Syne
+};
 const OPEN = 16000, EFFECTS = .8, MUSIC = .72;
 
 export function createSound(engine, muted) {
   const AC = window.AudioContext || window.webkitAudioContext;
-  let ac, effects, music, tone, gains = [], started = -1, hush;
+  let ac, effects, music, tone, gains = [], started = -1, hush, tune, notes = 0;
   const stems = [], fx = [];
 
   async function prepare(progress) {
@@ -72,8 +77,13 @@ export function createSound(engine, muted) {
       if (!live() || muted) return;
       const s = ac.createBufferSource(), g = ac.createGain(); s.buffer = fx[FX[name]]; s.playbackRate.value = rate; g.gain.value = volume; s.connect(g); g.connect(effects); s.start();
     },
-    /** Gems climb the scale as the chain grows. */
-    gem(chain) { const k = (chain - 1) % 11; this.play('gem', .62, 2 ** ((SCALE[k % 5] + 12 * Math.floor(k / 5) - 12) / 12)); },
+    /** Gems climb the scale as the chain grows, or pick out a tune in season. */
+    gem(chain) {
+      const k = (chain - 1) % 11, step = tune ? tune[notes++ % tune.length] : SCALE[k % 5] + 12 * Math.floor(k / 5) - 12;
+      this.play('gem', .62, 2 ** (step / 12));
+    },
+    festive(season) { tune = TUNES[season]; notes = 0; },
+    restart() { notes = 0; },
     muted: () => muted,
     mute(on) { muted = on; if (ac) { effects.gain.setTargetAtTime(on ? 0 : EFFECTS, ac.currentTime, .03); music.gain.setTargetAtTime(on ? 0 : MUSIC, ac.currentTime, .03); } },
   };

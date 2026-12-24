@@ -13,6 +13,14 @@ const show = (id, on) => { $(id).hidden = !on; };
 const WORLDS = [['Tulip Coast'], ['Mango Lagoon'], ['Candy Dusk'], ['Ember Hills', 'Rings show where rocks land'], ['Aurora Night', 'Gems light your way']];
 const today = () => Math.floor(Date.now() / 864e5);
 const dayName = day => new Date(day * 864e5).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', timeZone: 'UTC' });
+// Seasons by the player's own calendar. Tapping the title five times tries them on at any time.
+const NONE = 0, CHRISTMAS = 1, NEW_YEAR = 2;
+function seasonOf(d) {
+  const m = d.getMonth() + 1, n = d.getDate();
+  return (m === 12 && n === 31) || (m === 1 && n <= 3) ? NEW_YEAR : m === 12 && n >= 18 ? CHRISTMAS : NONE;
+}
+// On 31 December the wish is for the year about to start.
+const yearAhead = d => d.getFullYear() + (d.getMonth() === 11 ? 1 : 0);
 const KEEP_FLIGHT_MS = 60 * 60e3, CHAIN_STEP = 12, TOP_MULTIPLIER = 9;
 
 async function boot() {
@@ -64,7 +72,9 @@ async function boot() {
     show('title', false); show('over', false); show('hud', true); show('pause', true); $('mult').textContent = '';
     document.activeElement?.blur?.();
     sound.mix('play'); sound.clear(); sound.play('ready', .8, .75);
-    if (day !== null && !flight) pop('Daily flight', dayName(day)); else enter(engine.state().world);
+    sound.restart();
+    if (season && !flight) pop(wish(), day !== null ? `Daily flight, ${dayName(day)}` : undefined);
+    else if (day !== null && !flight) pop('Daily flight', dayName(day)); else enter(engine.state().world);
   }
   function pause(on) {
     if (screen !== 'play' || on === paused) return;
@@ -94,6 +104,13 @@ async function boot() {
     v = Math.min(200, Math.max(50, Math.round(+v / 10) * 10 || 100));
     controls.strength(v / 100); $('steer-in').value = v; $('steer-v').textContent = v + '%';
   }
+
+  // ── seasons ──
+  let season = NONE, taps = 0;
+  const wish = () => season === CHRISTMAS ? 'Merry Christmas!' : season === NEW_YEAR ? `Happy New Year ${yearAhead(new Date())}!` : '';
+  const TAGLINE = $('tagline').textContent;
+  function dress(s) { season = s; engine.festive(s); sound.festive(s); $('tagline').textContent = wish() || TAGLINE; $('tagline').className = s ? 'big' : ''; }
+  $('logo').onclick = () => { if (++taps % 5 === 0) { dress((season + 1) % 3); sound.wake(); sound.play('ready', .8); } };
 
   $('play').onclick = () => start(saved);
   $('fresh').onclick = () => start(); $('daily').onclick = () => start(null, true);
@@ -128,7 +145,7 @@ async function boot() {
     // Let a win be read before the next world's name replaces it.
     world: v => { if (fighting) { fighting = false; sound.mix(groove(), .3); } if (clock - poppedAt > 1.8) enter(v); else setTimeout(() => { if (screen === 'play' && !paused) enter(v); }, 1900); },
     ready: () => { sound.play('ready', .9); if (!tipped) { tipped = true; pop(controls.touching() ? 'Tap Surge!' : 'Press space!'); } },
-    gold: v => { sound.gem(v); sound.play('hoop', .5, 1.5); buzz(15); pop('Gold!'); },
+    gold: v => { sound.gem(v); sound.play('hoop', .5, 1.5); buzz(15); pop(season === CHRISTMAS ? 'A present!' : 'Gold!'); },
     boss: () => { sound.play('hit', .7, .6); buzz([40, 60, 40]); pop('Thorn serpent!', 'Dodge its body, then smash its face'); fighting = true; sound.mix(groove(), .3); },
     ram: () => { sound.play('ready', 1, .75); pop('Ram it!', 'Fly into the gold target'); },
     slain: v => { sound.play('smash', 1, .7); sound.play('surge'); buzz([60, 40, 120]); pop('Serpent smashed!', `+${v.toLocaleString()} and a full surge`); fighting = false; sound.mix(groove(), .3); },
@@ -168,6 +185,7 @@ async function boot() {
 
   $('made').textContent = `Written in Blood, ${Math.round(bytes.length / 1024)} KB of WebAssembly`;
   show('slow', renderer.software); setMute(sound.muted()); setSteer(load('steer', 100));
+  dress(seasonOf(new Date()));
   offer(load('flight'));
   const hot = window.claude?.hot;
   hot?.snapshot?.(() => ({ flight: saved })); hot?.ready ? hot.ready(d => offer(d?.flight)) : offer(hot?.data?.flight);

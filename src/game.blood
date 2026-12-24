@@ -10,6 +10,10 @@ pub const TITLE: u32 = 0
 pub const PLAY: u32 = 1
 pub const OVER: u32 = 2
 
+/// Seasons change how the game looks and sounds, never how it plays.
+pub const CHRISTMAS: u32 = 1
+pub const NEW_YEAR: u32 = 2
+
 pub const E_NONE: u32 = 0
 pub const E_GEM: u32 = 1
 pub const E_RING: u32 = 2
@@ -117,6 +121,8 @@ pub struct Game {
     lamp: f32
     daily: u32
     boss: u32
+    festive: u32
+    rocket: f32
     ents: [Ent; 256]
     parts: [Part; 640]
     hx: [f32; 512]
@@ -789,6 +795,20 @@ fn step(mut g: Game, k: Input) {
         let sx = g.px + rnds(mut g) * 1.6
         puff(mut g, sx, 0.15, g.dist - 0.5, 1, 5.0, 0.56, 0.05, 0.3)
     }
+    if g.festive == NEW_YEAR {
+        g.rocket -= dt * (1.0 - 0.7 * g.calm)
+        if g.rocket <= 0.0 {
+            g.rocket = 0.35 + 0.7 * rnd(mut g)
+            // The title looks back past the dragon, so its fireworks go off behind.
+            let far = 55.0 + 45.0 * rnd(mut g)
+            let fz = if g.state == TITLE { g.dist - far } else { g.dist + far }
+            let fx = g.px + rnds(mut g) * 26.0
+            let fy = 13.0 + 13.0 * rnd(mut g)
+            let h = rnd(mut g)
+            puff(mut g, fx, fy, fz, 58, 21.0, h, 0.05, 1.9)
+            puff(mut g, fx, fy, fz, 16, 8.0, h + 0.33, 0.03, 1.4)
+        }
+    }
     if g.boost > 0.4 {
         let hh = rnd(mut g)
         puff(mut g, g.px + rnds(mut g), g.py + rnds(mut g), g.dist - 2.5, 2, 4.0, hh, 0.1, 0.3)
@@ -814,6 +834,10 @@ pub fn lt_step(mut gs: [Game], k: [f32]) {
         kx: k[6], ky: k[7], surge: k[8], music: k[9], aspect: k[10], calm: k[11], auto: k[12],
     })
 }
+
+/// Dresses the game for a season: 0 for none, then `CHRISTMAS` and `NEW_YEAR`. It outlasts resets.
+@export("lt_festive")
+pub fn lt_festive(mut gs: [Game], season: u32) { gs[0].festive = season }
 
 /// What a host may know, in the order `STATE` in web/engine.js names it. Returns how many.
 @export("lt_state")
