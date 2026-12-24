@@ -1,0 +1,13 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "longtail",
+  "main": "server/worker.js",
+  "compatibility_date": "2026-12-01",
+  "assets": { "directory": "web", "binding": "ASSETS", "run_worker_first": ["/api/*"] },
+  // scripts/deploy.sh finds or creates the database and puts its id here.
+  "d1_databases": [{ "binding": "DB", "database_name": "longtail", "database_id": "REPLACE_AT_DEPLOY", "migrations_dir": "migrations" }],
+  "ratelimits": [{ "name": "LIMIT", "namespace_id": "4207", "simple": { "limit": 60, "period": 60 } }],
+  "observability": { "enabled": true }
+  // Your own domain, once its DNS is on Cloudflare:
+  // , "routes": [{ "pattern": "longtail.example.com", "custom_domain": true }]
+}

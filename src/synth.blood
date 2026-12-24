@@ -1,0 +1,312 @@
+/// The band. Every sound is computed here at load: six loop stems, then one-shot effects.
+/// 120 bpm, 32 kHz, so a sixteenth note is exactly 4,000 samples and the loop never drifts.
+/// Notes wrap round the end of the buffer, so their tails carry over the seam.
+namespace lt
+
+const SR: f32 = 32000.0
+const S16: u64 = 4000
+const LOOP: u64 = 1024000
+
+/// Gmaj7, A, F#m7, Bm7, Gmaj7, A, Bm7, D/F#: two bars each.
+const CHORDS: [f32; 32] = [
+    55.0, 59.0, 62.0, 66.0, 57.0, 61.0, 64.0, 66.0, 54.0, 57.0, 61.0, 64.0, 54.0, 57.0, 59.0, 62.0,
+    55.0, 59.0, 62.0, 66.0, 57.0, 61.0, 64.0, 69.0, 54.0, 59.0, 62.0, 66.0, 57.0, 62.0, 66.0, 69.0,
+]
+const ROOTS: [f32; 8] = [31.0, 33.0, 30.0, 35.0, 31.0, 33.0, 35.0, 30.0]
+/// The tune, in eighth notes. 0 holds the note before it, 1 is a rest.
+const TUNE: [f32; 128] = [
+    83.0, 0.0, 81.0, 78.0, 0.0, 74.0, 76.0, 0.0, 78.0, 0.0, 0.0, 0.0, 1.0, 0.0, 74.0, 76.0,
+    76.0, 0.0, 78.0, 81.0, 0.0, 78.0, 76.0, 0.0, 73.0, 0.0, 0.0, 0.0, 1.0, 0.0, 73.0, 76.0,
+    78.0, 0.0, 76.0, 73.0, 0.0, 76.0, 78.0, 0.0, 81.0, 0.0, 0.0, 0.0, 1.0, 0.0, 78.0, 81.0,
+    83.0, 0.0, 86.0, 83.0, 0.0, 81.0, 78.0, 0.0, 74.0, 0.0, 76.0, 0.0, 78.0, 0.0, 81.0, 0.0,
+    83.0, 0.0, 81.0, 78.0, 0.0, 74.0, 76.0, 0.0, 78.0, 0.0, 0.0, 0.0, 1.0, 0.0, 78.0, 81.0,
+    85.0, 0.0, 83.0, 81.0, 0.0, 78.0, 76.0, 0.0, 81.0, 0.0, 0.0, 0.0, 1.0, 0.0, 81.0, 83.0,
+    86.0, 0.0, 83.0, 81.0, 0.0, 83.0, 86.0, 0.0, 88.0, 0.0, 86.0, 0.0, 83.0, 0.0, 81.0, 0.0,
+    78.0, 0.0, 81.0, 0.0, 86.0, 0.0, 0.0, 0.0, 85.0, 0.0, 83.0, 0.0, 81.0, 0.0, 76.0, 0.0,
+]
+const BASSLINE: [f32; 16] = [1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 2.0, 0.0, 1.0, 0.0, 1.0, 0.0, 0.0, 2.0, 0.0, 3.0]
+const ARP: [u64; 16] = [0, 2, 5, 3, 6, 2, 7, 5, 1, 3, 6, 4, 7, 3, 5, 2]
+
+fn hz(m: f32) -> f32 { 440.0 * exp2((m - 69.0) / 12.0) }
+
+@inline
+fn put(mut b: [f32], i: u64, v: f32) {
+    let n = b.len()
+    let k = if i >= n { i - n } else { i }
+    if k < n { b[k] += v }
+}
+
+/// A band-limited sawtooth: the step is rounded off over two samples.
+@inline
+fn saw(p: f32, d: f32) -> f32 {
+    let v = 2.0 * p - 1.0
+    if p < d { let x = p / d; v - (x + x - x * x - 1.0) } else {
+        if p > 1.0 - d { let x = (p - 1.0) / d; v - (x * x + x + x + 1.0) } else { v }
+    }
+}
+@inline
+fn wrap1(p: f32) -> f32 { if p >= 1.0 { p - 1.0 } else { p } }
+
+@inline @overflow(wrap)
+fn noise(mut s: u32) -> f32 {
+    s = s ^ (s << 13)
+    s = s ^ (s >> 17)
+    s = s ^ (s << 5)
+    s.to_f32() / 2147483648.0 - 1.0
+}
+
+fn kick(mut b: [f32], at: u64, g: f32) {
+    let p: f32 = 0.0
+    let sweep: f32 = 1.0
+    let env: f32 = 1.0
+    for i in 0..9000 {
+        p = wrap1(p + (46.0 + 130.0 * sweep) / SR)
+        sweep *= 0.9988
+        env *= 0.99965
+        let tail = if i > 8000 { (9000 - i).to_f32() / 1000.0 } else { 1.0 }
+        put(mut b, at + i, sint(p) * env * g * tail)
+    }
+}
+/// Filtered noise. `hp` near 1 is a hat, lower is a clap.
+fn hiss(mut b: [f32], at: u64, n: u64, decay: f32, hp: f32, g: f32) {
+    let s: u32 = 0x9e3779b9 ^ at.to_u32()
+    let low: f32 = 0.0
+    let env: f32 = 1.0
+    for i in 0..n {
+        let x = noise(mut s)
+        low += (x - low) * hp
+        env *= decay
+        put(mut b, at + i, (x - low) * env * g)
+    }
+}
+fn clap(mut b: [f32], at: u64, g: f32) {
+    hiss(mut b, at, 500, 0.993, 0.25, g * 0.6)
+    hiss(mut b, at + 340, 500, 0.993, 0.25, g * 0.6)
+    hiss(mut b, at + 700, 6000, 0.99915, 0.22, g)
+}
+fn drums(mut b: [f32]) {
+    for bar in 0..16 {
+        for k in 0..16 {
+            let at = (bar * 16 + k) * S16
+            if k % 4 == 0 { kick(mut b, at, 0.8) }
+            if bar % 4 == 3 && k == 14 { kick(mut b, at, 0.6) }
+            if k == 4 || k == 12 { clap(mut b, at, 0.3) }
+            if k % 4 == 2 { hiss(mut b, at, 5200, 0.9992, 0.72, 0.2) }
+            let soft = if k % 2 == 0 { 0.05 } else { 0.085 }
+            hiss(mut b, at + (if k % 2 == 1 { 260 } else { 0 }), 1500, 0.9972, 0.8, soft)
+            if bar % 8 == 7 && k > 9 { clap(mut b, at, 0.05 + 0.03 * (k - 9).to_f32()) }
+        }
+    }
+}
+
+fn bass(mut b: [f32]) {
+    for step in 0..256 {
+        let k = BASSLINE[step % 16]
+        if k == 0.0 { continue }
+        let m = ROOTS[step / 32] + (if k == 2.0 { 12.0 } else { if k == 3.0 { 7.0 } else { 0.0 } })
+        let d = hz(m) / SR
+        let p: f32 = 0.0
+        let q: f32 = 0.3
+        let l1: f32 = 0.0
+        let l2: f32 = 0.0
+        let env: f32 = 1.0
+        let n: u64 = 9000
+        for i in 0..n {
+            p = wrap1(p + d)
+            q = wrap1(q + d * 1.006)
+            env *= 0.99976
+            let cut = 0.02 + 0.13 * env * env
+            l1 += ((saw(p, d) + saw(q, d)) * 0.5 - l1) * cut
+            l2 += (l1 - l2) * cut
+            let fade = minf(minf(i.to_f32() / 60.0, 1.0), (n - i).to_f32() / 1200.0)
+            put(mut b, step * S16 + i, (l2 * 0.75 + sint(p) * 0.4) * env * minf(fade, 1.0) * 0.62)
+        }
+    }
+}
+
+/// Four detuned voices a chord, breathing in time with the kick. `side` sets this ear's detune.
+fn pad(mut b: [f32], side: f32) {
+    let span = 32 * S16
+    for c in 0..8 {
+        for v in 0..4 {
+            let f = hz(CHORDS[c * 4 + v] + 12.0) / SR
+            let d1 = f * (1.0 + 0.0031 * side)
+            let d2 = f * (1.0 - 0.0024 * side)
+            let p: f32 = fract(v.to_f32() * 0.37 + side * 0.2)
+            let q: f32 = 0.61
+            let l1: f32 = 0.0
+            let l2: f32 = 0.0
+            let n = span + 12000
+            for i in 0..n {
+                p = wrap1(p + d1)
+                q = wrap1(q + d2)
+                let k = i.to_f32() / span.to_f32()
+                let cut = 0.05 + 0.1 * k
+                l1 += (saw(p, d1) + saw(q, d2) - l1) * cut
+                l2 += (l1 - l2) * cut
+                let fade = minf(minf(i.to_f32() / 5000.0, 1.0), (n - i).to_f32() / 12000.0)
+                let beat = (i % 16000).to_f32() / 16000.0
+                let duck = 0.3 + 0.7 * sat(beat * 2.2)
+                put(mut b, c * span + i, l2 * fade * duck * 0.085)
+            }
+        }
+    }
+}
+
+fn pluck(mut b: [f32], at: u64, m: f32, n: u64, g: f32, bright: f32) {
+    let d = hz(m) / SR
+    let p: f32 = 0.0
+    let env: f32 = 1.0
+    let mod: f32 = 1.0
+    let fall = exp(-5.5 / n.to_f32())
+    for i in 0..n {
+        p = wrap1(p + d)
+        env *= fall
+        mod *= 0.9994
+        let v = sint(p + bright * mod * sint(p * 2.0)) + 0.3 * mod * sint(p * 3.0)
+        let on = minf(i.to_f32() / 40.0, 1.0)
+        put(mut b, at + i, v * env * on * g)
+    }
+}
+/// Sixteenths through the chord, with an echo that lands in one ear and then the other.
+fn arp(mut b: [f32], ear: u64) {
+    for step in 0..256 {
+        let k = ARP[step % 16]
+        let c = step / 32
+        let oct = if k >= 4 { 24.0 } else { 12.0 }
+        let m = CHORDS[c * 4 + k % 4] + oct
+        let lean = if (step + ear) % 2 == 0 { 0.17 } else { 0.08 }
+        pluck(mut b, step * S16, m, 7000, lean, 0.16)
+        for e in 1..4 {
+            if e % 2 == ear { pluck(mut b, (step + e * 3) * S16, m, 5000, 0.1 / e.to_f32(), 0.06) }
+        }
+    }
+}
+
+fn lead(mut b: [f32]) {
+    let i: u64 = 0
+    while i < 128 {
+        let m = TUNE[i]
+        let hold: u64 = 1
+        while i + hold < 128 && TUNE[i + hold] == 0.0 { hold += 1 }
+        if m > 1.0 {
+            for e in 0..3 {
+                let g = if e == 0 { 0.15 } else { 0.055 / e.to_f32() }
+                voice(mut b, i * 2 * S16 + e * 3 * S16, m, hold * 2 * S16, g)
+            }
+        }
+        i += hold
+    }
+}
+fn voice(mut b: [f32], at: u64, m: f32, n: u64, g: f32) {
+    let d = hz(m) / SR
+    let p0: f32 = 0.0
+    let p1: f32 = 0.33
+    let p2: f32 = 0.71
+    let l1: f32 = 0.0
+    let rel: u64 = 3000
+    for i in 0..n + rel {
+        let t = i.to_f32() / SR
+        let vib = 1.0 + 0.004 * minf(t * 3.0, 1.0) * sint(t * 5.4)
+        p0 = wrap1(p0 + d * vib)
+        p1 = wrap1(p1 + d * vib * 1.007)
+        p2 = wrap1(p2 + d * vib * 0.993)
+        l1 += ((saw(p0, d) + saw(p1, d) + saw(p2, d)) * 0.5 - l1) * 0.45
+        let fade = minf(i.to_f32() / 200.0, 1.0) * minf((n + rel - i).to_f32() / 3000.0, 1.0)
+        put(mut b, at + i, l1 * fade * g)
+    }
+}
+
+/// Renders one stem into a silent buffer of `lt_loop_len()` samples.
+/// 0 drums, 1 bass, 2 pad left, 3 pad right, 4 arp left, 5 arp right, 6 lead.
+@export("lt_stem")
+pub fn lt_stem(mut b: [f32], which: u32) {
+    if which == 0 { drums(mut b) }
+    if which == 1 { bass(mut b) }
+    if which == 2 { pad(mut b, 1.0) }
+    if which == 3 { pad(mut b, -1.0) }
+    if which == 4 { arp(mut b, 0) }
+    if which == 5 { arp(mut b, 1) }
+    if which == 6 { lead(mut b) }
+}
+@export("lt_loop_len")
+pub fn lt_loop_len() -> u32 { LOOP.to_u32() }
+
+/// One-shot effects, rendered into a silent two-second buffer.
+@export("lt_fx")
+pub fn lt_fx(mut b: [f32], which: u32) {
+    let n = b.len()
+    // 0: gem, on D6. The host repitches it up the scale.
+    if which == 0 {
+        pluck(mut b, 0, 86.0, 11000, 0.4, 0.22)
+        pluck(mut b, 0, 98.0, 5000, 0.14, 0.1)
+        pluck(mut b, 6000, 86.0, 9000, 0.1, 0.05)
+    }
+    // 1: hoop, a quick arpeggio
+    if which == 1 {
+        for i in 0..5 {
+            let m: [f32; 5] = [74.0, 78.0, 81.0, 86.0, 90.0]
+            pluck(mut b, i * 1500, m[i], 22000, 0.22, 0.12)
+        }
+    }
+    // 2: hit
+    if which == 2 {
+        kick(mut b, 0, 1.0)
+        hiss(mut b, 0, 16000, 0.9997, 0.06, 0.55)
+        pluck(mut b, 0, 41.0, 22000, 0.5, 0.9)
+        pluck(mut b, 900, 40.0, 22000, 0.4, 0.8)
+    }
+    // 3: surge, a rising sweep into a chord
+    if which == 3 {
+        for i in 0..5 {
+            let m: [f32; 5] = [62.0, 69.0, 74.0, 78.0, 81.0]
+            voice(mut b, 3000, m[i], 26000, 0.13)
+        }
+        let s: u32 = 77
+        let low: f32 = 0.0
+        for i in 0..30000 {
+            let k = i.to_f32() / 30000.0
+            low += (noise(mut s) - low) * (0.04 + 0.6 * k * k)
+            b[i] += low * (1.0 - k) * minf(k * 9.0, 1.0) * 0.5
+        }
+        kick(mut b, 3000, 0.9)
+    }
+    // 4: smash, glass and thump
+    if which == 4 {
+        kick(mut b, 0, 0.8)
+        hiss(mut b, 0, 14000, 0.99965, 0.5, 0.4)
+        for i in 0..9 { pluck(mut b, i * 520, 92.0 + rnd2(i.to_u32(), 5) * 20.0, 7000, 0.09, 0.35) }
+    }
+    // 5: near miss, a whoosh past the ear
+    if which == 5 {
+        let s: u32 = 991
+        let low: f32 = 0.0
+        let slow: f32 = 0.0
+        for i in 0..13000 {
+            let k = i.to_f32() / 13000.0
+            let x = noise(mut s)
+            let bell = sint(k * 0.5)
+            low += (x - low) * (0.1 + 0.35 * bell)
+            slow += (low - slow) * 0.05
+            b[i] += (low - slow) * bell * bell * 0.55
+        }
+    }
+    // 6: the end
+    if which == 6 {
+        for i in 0..6 {
+            let m: [f32; 6] = [78.0, 74.0, 71.0, 66.0, 62.0, 59.0]
+            pluck(mut b, i * 4400, m[i], 30000, 0.24, 0.14)
+        }
+        kick(mut b, 0, 1.0)
+        hiss(mut b, 0, 26000, 0.99985, 0.05, 0.5)
+    }
+    // 7: surge ready
+    if which == 7 {
+        for i in 0..4 {
+            let m: [f32; 4] = [81.0, 86.0, 90.0, 93.0]
+            pluck(mut b, i * 2000, m[i], 20000, 0.18, 0.08)
+        }
+    }
+    // Never let a tail click at the end of the buffer.
+    for i in 0..800 { b[n - 1 - i] *= i.to_f32() / 800.0 }
+}

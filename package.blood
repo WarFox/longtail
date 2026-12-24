@@ -1,0 +1,9 @@
+/// Longtail: a browser game. Simulation, geometry, camera and audio are all Blood.
+Package {
+    name: "longtail"
+    src: "src"
+    entry: "lt.root"
+    caps: []
+    test_caps: []
+    ffi: Ffi { symbols: ["lt_*"] }
+}

@@ -1,0 +1,471 @@
+/// Turns the game state into GPU buffers: camera, palette, instances, the dragon's skin, sparks.
+/// Render space puts the dragon's head at z = 0, looking down -z.
+namespace lt
+
+const ISTRIDE: u64 = 12
+pub const ICAP: u64 = 600
+const NBIOME: u64 = 5
+
+/// Sky top, horizon, sun, field A, field B, field C, water, bloom 1, bloom 2, leaf.
+const PALETTE: [u32; 50] = [
+    0x0a6cf0, 0xc4ecff, 0xfff0b0, 0xff3f74, 0xffc21f, 0x35b765, 0x1b9fd0, 0xff2f66, 0xffb000, 0x1f9a4c,
+    0x008fb8, 0xfff09a, 0xffffff, 0xff9a1f, 0xff5c3f, 0x0fb492, 0x00b8b0, 0xff6a00, 0xff2f9a, 0x079a60,
+    0x5534d8, 0xff94bc, 0xffcf70, 0xa94cff, 0xff62ae, 0x45c0ff, 0x7050ea, 0xff4fa0, 0x66dcff, 0x5a4ad4,
+    0x7a1650, 0xffa53c, 0xffe07a, 0xe42a2c, 0xff8414, 0x8a1f66, 0xc63a34, 0xffc82a, 0xff4a30, 0xa02a4c,
+    0x050a38, 0x2468a8, 0xd0ecff, 0x1a48b0, 0x10b894, 0x6030c0, 0x0a2c78, 0x30ffcc, 0xff5ae4, 0x0f8f88,
+]
+/// Sun direction (x, y) and star strength per biome.
+const SUNS: [f32; 15] = [0.42, 0.42, 0.0, -0.3, 0.62, 0.0, 0.18, 0.13, 0.25, -0.22, 0.09, 0.1, 0.3, 0.36, 1.0]
+
+fn paint(b: f32, slot: u64) -> V3 {
+    let i = floorf(b)
+    let k = smooth(0.78, 1.0, b - i)
+    let a = (i.to_u32() % 5).to_u64()
+    let c = (a + 1) % NBIOME
+    rgb(PALETTE[a * 10 + slot]).lerp(rgb(PALETTE[c * 10 + slot]), k)
+}
+fn sunny(b: f32, slot: u64) -> f32 {
+    let i = floorf(b)
+    let k = smooth(0.78, 1.0, b - i)
+    let a = (i.to_u32() % 5).to_u64()
+    mix(SUNS[a * 3 + slot], SUNS[((a + 1) % NBIOME) * 3 + slot], k)
+}
+
+fn put4(mut u: [f32], slot: u64, a: V3, w: f32) {
+    u[slot * 4] = a.x
+    u[slot * 4 + 1] = a.y
+    u[slot * 4 + 2] = a.z
+    u[slot * 4 + 3] = w
+}
+
+fn camera(g: Game, mut u: [f32]) {
+    let shake = g.shake * g.shake * 0.55 * (1.0 - g.calm)
+    let sx = shake * sinr(g.t * 71.0)
+    let sy = shake * sinr(g.t * 83.0 + 2.0)
+    let tall = smooth(1.1, 0.5, g.aspect)
+    let len = 3.0 + 11.0 * g.tail_vis
+    let eye = v3(g.px * 0.72 + sx, g.py * 0.6 + 4.3 + len * 0.15 + sy, 9.6 + len * 0.64 - 2.0 * g.boost)
+    let look = v3(g.px * 0.84 + sx * 0.6, g.py * 0.74 + 0.5 + sy, -14.0)
+    let roll = g.vx * 0.0035 * (1.0 - g.calm)
+    // The title orbits the dragon, then the camera sweeps round behind it as play begins.
+    let intro = if g.state == TITLE { 1.0 } else {
+        if g.state == PLAY && g.dist < 60.0 { 1.0 - smooth(0.0, 1.5, g.state_t) } else { 0.0 }
+    }
+    if intro > 0.0 {
+        let a = 0.455 + 0.075 * sint(g.t * 0.035)
+        let d = 9.5 + 3.0 * tall
+        let orbit = v3(g.px + d * sint(a), g.py + 1.6 + 1.2 * sint(g.t * 0.05), d * cost(a) + 1.5)
+        let at = v3(g.px, g.py - 0.3 - 1.7 * tall, 2.2)
+        eye = eye.lerp(orbit, intro)
+        look = look.lerp(at, intro)
+        roll *= 1.0 - intro
+    }
+    if g.state == OVER {
+        let k = smooth(0.0, 3.0, g.state_t)
+        eye = eye.add(v3(0.0, 5.0 * k, 4.0 * k))
+    }
+    eye.y = maxf(eye.y, 1.2)
+    let f = look.sub(eye).norm()
+    let r0 = f.cross(v3(sinr(roll), cosr(roll), 0.0)).norm()
+    let up = r0.cross(f)
+    // Vertical field of view, wider on tall phones and in a surge.
+    let half = mix(0.5, 0.67, tall) + 0.13 * g.boost + 0.03 * smooth(24.0, 41.0, g.speed)
+    let tn = sinr(half) / cosr(half)
+    let sxp = 1.0 / (tn * g.aspect)
+    let syp = 1.0 / tn
+    let near: f32 = 0.3
+    let far: f32 = 420.0
+    let za = (far + near) / (near - far)
+    let zb = 2.0 * far * near / (near - far)
+    let tr = 0.0 - r0.dot(eye)
+    let tu = 0.0 - up.dot(eye)
+    let tf = f.dot(eye)
+    // projection * view, column by column
+    put4(mut u, 0, v3(sxp * r0.x, syp * up.x, 0.0 - za * f.x), f.x)
+    put4(mut u, 1, v3(sxp * r0.y, syp * up.y, 0.0 - za * f.y), f.y)
+    put4(mut u, 2, v3(sxp * r0.z, syp * up.z, 0.0 - za * f.z), f.z)
+    put4(mut u, 3, v3(sxp * tr, syp * tu, za * tf + zb), 0.0 - tf)
+    put4(mut u, 4, eye, g.t)
+    let bx = 0.0008 * sinr(g.dist * 0.0052)
+    let by = 0.0 - 0.00085 + 0.0005 * sinr(g.dist * 0.0037 + 1.0)
+    put4(mut u, 5, v3(bx, by, g.dist), g.boost)
+    put4(mut u, 15, r0.scale(tn * g.aspect), g.speed)
+    put4(mut u, 16, up.scale(tn), g.aspect)
+    put4(mut u, 17, f, g.surge)
+}
+
+fn inst(mut o: [f32], mut c: [u32], mesh: u64, p: V3, size: f32, yaw: f32, pitch: f32, roll: f32, anim: f32, col: V3, glow: f32) {
+    let k = c[mesh].to_u64()
+    if k >= ICAP { return }
+    let n = (mesh * ICAP + k) * ISTRIDE
+    o[n] = p.x
+    o[n + 1] = p.y
+    o[n + 2] = p.z
+    o[n + 3] = size
+    o[n + 4] = yaw
+    o[n + 5] = pitch
+    o[n + 6] = roll
+    o[n + 7] = anim
+    o[n + 8] = col.x
+    o[n + 9] = col.y
+    o[n + 10] = col.z
+    o[n + 11] = glow
+    c[mesh] += 1
+}
+
+/// Plants are not stored. Each 3 m row of land is re-derived from its number every frame, and
+/// grows from nothing as the dragon comes near.
+fn garden(g: Game, mut o: [f32], mut c: [u32]) {
+    let first = (g.dist / 3.0).to_u32() + 1000
+    for row in 0..52 {
+        let id = first + row.to_u32() - 4
+        let z = (id.to_f32() - 1000.0) * 3.0
+        let d = z - g.dist
+        for k in 0..9 {
+            let kk = k.to_u32() * 8
+            let side = if rnd2(id, kk) < 0.5 { 1.0 } else { -1.0 }
+            let w = rnd2(id, kk + 1)
+            let pick = rnd2(id, kk + 3)
+            // Tall plants keep clear of the title's orbiting camera.
+            let clear = if g.state == TITLE && pick >= 0.56 { 11.0 } else { 0.0 }
+            let x = side * (9.6 + clear + 44.0 * w * w)
+            let zz = z + 3.0 * rnd2(id, kk + 2)
+            let y = ground(x, zz)
+            let big = rnd2(id, kk + 4)
+            let b = (g.dist + d * 0.5) / 620.0
+            if g.state == TITLE { b = g.biome }
+            let two = if rnd2(id, kk + 5) < 0.55 { 7 } else { 8 }
+            let col = paint(b, two)
+            let reach = 78.0 - 20.0 * w + 16.0 * big
+            let open = sat((reach - d) / 26.0)
+            if open <= 0.0 { continue }
+            let pop = back_out(open)
+            let yaw = big * 6.28
+            let sway = 0.07 * sinr(g.t * 1.7 + x * 0.3 + zz * 0.2)
+            let zr = 0.0 - (zz - g.dist)
+            if y < 0.1 {
+                // Lilies float where the bank dips under water.
+                if pick < 0.55 {
+                    inst(mut o, mut c, M_FLOWER, v3(x * 0.93, -1.12, zr), pop * 1.15, yaw, sway, 0.0, open, col, 0.35)
+                }
+                continue
+            }
+            if pick < 0.56 {
+                inst(mut o, mut c, M_FLOWER, v3(x, y, zr), pop * (1.5 + 2.4 * big), yaw, sway, sway, smooth(0.25, 1.0, open), col, 0.3)
+            } else { if pick < 0.86 {
+                inst(mut o, mut c, M_TREE, v3(x, y, zr), pop * (1.3 + 1.8 * big), yaw, sway * 0.4, 0.0, 0.0, col.lerp(paint(b, 9), 0.25), 0.05)
+            } else {
+                inst(mut o, mut c, M_SHROOM, v3(x, y, zr), pop * (1.2 + 2.3 * big), yaw, sway * 0.6, 0.0, 0.0, col, 0.25)
+            } }
+        }
+    }
+}
+
+/// Drifting islands, lantern jellies and, now and then, a whale.
+fn heavens(g: Game, mut o: [f32], mut c: [u32]) {
+    let first = (g.dist / 26.0).to_u32() + 100
+    for row in 0..9 {
+        let id = first + row.to_u32() - 1
+        let z = (id.to_f32() - 100.0) * 26.0
+        let zr = 0.0 - (z - g.dist)
+        let side = if id % 2 == 0 { 1.0 } else { -1.0 }
+        let a = rnd2(id, 900)
+        let b = rnd2(id, 901)
+        let bob = sint(g.t * 0.07 + a)
+        let fade = back_out((230.0 + zr) / 40.0)
+        if id % 7 == 3 {
+            let swim = zr + 14.0 * sint(g.t * 0.02 + a)
+            let col = paint(g.biome, 6).lerp(hue(a), 0.35)
+            inst(mut o, mut c, M_WHALE, v3(side * (17.0 + 9.0 * a), 15.0 + 4.0 * b + 1.5 * bob, swim), 2.7 * fade, side * 0.35, 0.06 * bob, side * 0.12, g.t * 1.4 + a * 6.0, col, 0.12)
+            continue
+        }
+        if id % 3 == 0 {
+            inst(mut o, mut c, M_ISLAND, v3(side * (22.0 + 16.0 * a), 13.0 + 9.0 * b + bob, zr), (1.1 + 0.9 * b) * fade, a * 6.0 + g.t * 0.05, 0.0, 0.04 * bob, 0.0, paint(g.biome, 7), 0.1)
+        } else {
+            for j in 0..3 {
+                let q = rnd2(id, 910 + j.to_u32())
+                let h = rnd2(id, 920 + j.to_u32())
+                let lift = sint(g.t * 0.11 + q)
+                inst(mut o, mut c, M_JELLY, v3(side * (11.5 + 13.0 * q), 7.0 + 9.0 * h + lift, zr + 18.0 * h), (0.8 + 0.9 * q) * fade, q * 6.0, 0.12 * lift, 0.1 * bob, g.t * 2.6 + q * 6.0, hue(h + g.t * 0.02).lerp(paint(g.biome, 8), 0.4), 0.9)
+            }
+        }
+    }
+}
+
+fn course(g: Game, mut o: [f32], mut c: [u32]) {
+    for i in 0..NENT {
+        let e = g.ents[i]
+        if e.kind == E_NONE { continue }
+        let zr = g.dist - e.z
+        if zr < -178.0 { continue }
+        let x = ent_x(e, g.t)
+        let inn = back_out((178.0 + zr) / 28.0)
+        if e.kind == E_GEM {
+            let h = e.z * 0.006
+            let s = 0.92 + 0.22 * g.beat
+            inst(mut o, mut c, M_GEM, v3(x, e.y + 0.15 * sint(g.t * 0.6 + e.phase), zr), s * inn, g.t * 2.6 + e.z * 0.12, 0.25, 0.0, 0.0, hue(h), 1.5)
+        }
+        if e.kind == E_RING {
+            let hit = if e.used == 1 { 1.0 + 0.16 * maxf(zr, 0.0) } else { 1.0 }
+            inst(mut o, mut c, M_RING, v3(x, e.y, zr), hit * inn * (1.0 + 0.05 * g.beat), 0.0, 0.0, g.t * 1.3, 0.0, hue(g.t * 0.12 + e.phase), 1.4)
+        }
+        if e.kind == E_THORN {
+            // Once passed, thorns shrink away so they never hide the dragon.
+            let pulse = (1.0 + 0.08 * g.beat) * (1.0 - smooth(0.8, 4.5, zr))
+            inst(mut o, mut c, M_THORN, v3(x, e.y, zr), e.r * inn * pulse, g.t * 0.9 + e.phase * 6.0, g.t * 0.7, 0.0, 0.0, v3(1.0, 0.09, 0.16), 1.4)
+        }
+        if e.kind == E_PILLAR {
+            let rise = back_out((112.0 + zr) / 46.0) * (1.0 - smooth(0.8, 6.0, zr))
+            inst(mut o, mut c, M_PILLAR, v3(x, (rise - 1.0) * 17.0 - 0.4, zr), 1.0, e.phase * 6.0, 0.0, 0.03, 0.0, v3(1.0, 0.12, 0.3), 1.2)
+        }
+    }
+}
+
+// ── the dragon ─────────────────────────────────────────────────────────────────────────────────
+
+/// Skin vertex: position, normal, colour, glow, and (along, around) for the scales.
+fn skin_v(mut o: [f32], mut n: u64, p: V3, m: V3, col: V3, glow: f32, a: f32, b: f32) {
+    if n + 12 > o.len() { return }
+    o[n] = p.x
+    o[n + 1] = p.y
+    o[n + 2] = p.z
+    o[n + 3] = m.x
+    o[n + 4] = m.y
+    o[n + 5] = m.z
+    o[n + 6] = col.x
+    o[n + 7] = col.y
+    o[n + 8] = col.z
+    o[n + 9] = glow
+    o[n + 10] = a
+    o[n + 11] = b
+    n += 12
+}
+fn skin_tri(mut o: [f32], mut n: u64, a: V3, b: V3, d: V3, ca: V3, cb: V3, cd: V3, ga: f32, gb: f32, gd: f32) {
+    let m = b.sub(a).cross(d.sub(a)).norm()
+    skin_v(mut o, mut n, a, m, ca, ga, 0.0, -1.0)
+    skin_v(mut o, mut n, b, m, cb, gb, 0.0, -1.0)
+    skin_v(mut o, mut n, d, m, cd, gd, 0.0, -1.0)
+}
+
+/// Where the spine is, `s` metres behind the head: the flight path, plus a travelling wave.
+fn spine(g: Game, s: f32) -> V3 {
+    let at = maxf(g.dist * HSTEP - s * HSTEP * 1.6, 1.0)
+    let i = floorf(at)
+    let f = at - i
+    let a = (i.to_u32() % 512).to_u64()
+    let b = ((i.to_u32() + 1) % 512).to_u64()
+    let x = mix(g.hx[a], g.hx[b], f)
+    let y = mix(g.hy[a], g.hy[b], f)
+    let w = smooth(0.0, 5.0, s)
+    let quick = g.t * (0.55 + 0.35 * g.boost)
+    v3(x + w * 0.75 * sint(quick - s * 0.115), maxf(y + w * 0.42 * sint(quick * 1.31 - s * 0.14 + 0.2), 0.45), s)
+}
+
+/// Body colour along the length; a surge turns it into a running rainbow.
+fn hide_col(g: Game, s: f32) -> V3 {
+    let k = s / 14.0
+    let calm = v3(1.0, 0.16, 0.2).lerp(v3(1.0, 0.1, 0.62), sat(k * 2.4)).lerp(v3(0.32, 0.2, 1.0), sat(k * 2.0 - 0.7)).lerp(v3(0.05, 0.85, 1.0), sat(k * 2.4 - 1.6))
+    calm.lerp(hue(s * 0.09 - g.t * 0.9), g.boost)
+}
+
+fn turn(a: f32, x: f32, y: f32) -> V3 { v3(x * cosr(a) - y * sinr(a), x * sinr(a) + y * cosr(a), 0.0) }
+
+fn dragon(g: Game, mut o: [f32], mut c: [u32], mut ib: [f32], mut n: u64) {
+    if g.state == OVER { return }
+    // Blink while a hit is still fresh.
+    if g.inv > 0.0 && g.hurt <= 0.0 && g.state == PLAY && g.state_t > 1.6 && fract(g.t * 7.0) < 0.35 { return }
+    let roll = g.roll + 6.2831853 * smooth(0.0, 1.0, g.spin)
+    let hot = 0.25 + 1.0 * g.boost + 0.9 * g.flash
+    let len = 3.0 + 11.0 * g.tail_vis
+    let bump = 1.0 + 0.04 * g.beat
+    inst(mut ib, mut c, M_HEAD, v3(g.px, g.py, -0.35), 1.12 * bump, clampf(g.vx * -0.03, -0.6, 0.6), g.pitch, roll, 0.0, hide_col(g, 0.0), hot * 0.5)
+
+    let rings: u64 = 60
+    let sides: u64 = 10
+    for i in 0..rings {
+        let s0 = len * i.to_f32() / 60.0
+        let s1 = len * (i + 1).to_f32() / 60.0
+        let p0 = spine(g, s0)
+        let p1 = spine(g, s1)
+        let r0 = girth(s0, len)
+        let r1 = girth(s1, len)
+        let a0 = roll * exp(0.0 - s0 * 0.35)
+        let a1 = roll * exp(0.0 - s1 * 0.35)
+        let c0 = hide_col(g, s0)
+        let c1 = hide_col(g, s1)
+        for j in 0..sides {
+            let u0 = j.to_f32() / 10.0
+            let u1 = (j + 1).to_f32() / 10.0
+            hide_v(mut o, mut n, p0, r0, a0, u0, c0, hot, s0)
+            hide_v(mut o, mut n, p1, r1, a1, u1, c1, hot, s1)
+            hide_v(mut o, mut n, p1, r1, a1, u0, c1, hot, s1)
+            hide_v(mut o, mut n, p0, r0, a0, u0, c0, hot, s0)
+            hide_v(mut o, mut n, p0, r0, a0, u1, c0, hot, s0)
+            hide_v(mut o, mut n, p1, r1, a1, u1, c1, hot, s1)
+        }
+        // A crest of glowing fins down the back.
+        if i > 1 && i < 58 && i % 2 == 0 {
+            let p2 = spine(g, s1 + (s1 - s0) * 1.4)
+            let h = 0.3 + 0.62 * sint(0.06 + 0.42 * s0 / len)
+            let up = turn(a0, 0.0, 1.0)
+            let gold = v3(1.0, 0.72, 0.1).lerp(c1, 0.25 * s0 / len)
+            let foot = p0.add(up.scale(r0 * 0.8))
+            let back = p1.add(up.scale(r1 * 0.75))
+            let tip = p2.add(up.scale(r1 + h))
+            skin_tri(mut o, mut n, foot, back, tip, c0, c1, gold, 0.1, 0.1, 1.0 + hot)
+        }
+    }
+    // Tail fan.
+    let end = spine(g, len)
+    for i in 0..7 {
+        let k = (i.to_f32() - 3.0) / 3.0
+        let flick = 0.12 * sint(g.t * 0.9)
+        let long = 2.1 - 0.7 * absf(k)
+        let q0 = end.add(v3((k - 0.16) * 0.7, 0.1 * absf(k), long * 0.55))
+        let q1 = end.add(v3((k + 0.16) * 0.7, 0.1 * absf(k), long * 0.55))
+        let tip = end.add(v3(k * 1.35 + flick, 0.35 * absf(k) + flick, long))
+        let t0 = hide_col(g, len)
+        skin_tri(mut o, mut n, end, q0, q1, t0, t0, t0, 0.3, 0.5, 0.5)
+        skin_tri(mut o, mut n, q0, tip, q1, t0, v3(1.0, 0.8, 0.3), t0, 0.5, 1.6, 0.5)
+    }
+    wings(g, mut o, mut n, roll, hot)
+    // Whiskers stream back from the snout.
+    for w in 0..2 {
+        let q = if w == 0 { 1.0 } else { -1.0 }
+        for i in 0..8 {
+            let a = whisker(g, q, i.to_f32() / 8.0)
+            let b = whisker(g, q, (i + 1).to_f32() / 8.0)
+            let th = v3(0.0, 0.07 * (1.0 - i.to_f32() / 8.0) + 0.012, 0.0)
+            let y = v3(1.0, 0.78, 0.25)
+            skin_tri(mut o, mut n, a.sub(th), b, a.add(th), y, y, y, 0.8, 1.1, 0.8)
+        }
+    }
+}
+fn whisker(g: Game, q: f32, k: f32) -> V3 {
+    v3(g.px + q * (0.35 + 1.25 * k) + 0.2 * k * sint(g.t * 0.8 - k * 0.7), g.py - 0.1 + 0.35 * k * sint(g.t * 0.6 - k * 0.8 + q * 0.1) + k * 0.3, -1.6 + 3.1 * k)
+}
+fn girth(s: f32, len: f32) -> f32 {
+    let k = s / len
+    let neck = mix(0.5, 0.66, smooth(0.0, 0.22, k))
+    neck * std.f32.sqrt(maxf(1.0 - k * k * k, 0.0)) * mix(1.0, 0.42, k) + 0.03
+}
+fn hide_v(mut o: [f32], mut n: u64, p: V3, r: f32, a: f32, u: f32, col: V3, hot: f32, s: f32) {
+    let m = turn(a, cost(u), sint(u))
+    let under = smooth(-0.45, -0.75, sint(u))
+    let belly = v3(1.0, 0.86, 0.55)
+    skin_v(mut o, mut n, p.add(m.scale(r)), m, col.lerp(belly, under), hot * (1.0 - under) * 0.6, s, u)
+}
+
+/// Two membrane wings: seven ribs each, with the flap lagging toward the tip.
+fn wing_p(g: Game, q: f32, roll: f32, rib: f32, chord: f32) -> V3 {
+    let u = rib / 7.0
+    let beat = sint(g.t * (0.85 + 0.5 * g.boost) - u * 0.13)
+    let fold = 0.45 * g.boost + clampf(0.0 - g.vy * 0.03, 0.0, 0.4)
+    let ang = 0.25 + beat * (0.35 + 0.5 * u) - fold * 0.2
+    let span = 3.9 * u * (1.0 - 0.3 * fold)
+    let arch = 0.5 * sint(u * 0.5)
+    let flat = turn(roll, q * (0.35 + span * cosr(ang)), 0.2 + span * sinr(ang) + arch)
+    let lead = -0.5 * sint(u * 0.4) + 1.5 * u * u + 2.2 * u * fold
+    let scallop = 0.34 * absf(sint(u * 1.75))
+    let depth = 2.3 * (1.0 - u * u * 0.92) + 0.12 - scallop * (1.0 - u)
+    let root = spine(g, 1.15)
+    v3(root.x + flat.x, root.y + flat.y - 0.12 * chord, 1.0 + lead + depth * chord)
+}
+fn wings(g: Game, mut o: [f32], mut n: u64, roll: f32, hot: f32) {
+    let warm = v3(1.0, 0.3, 0.12).lerp(hue(g.t * 0.9), g.boost)
+    let edge = v3(1.0, 0.78, 0.18).lerp(hue(g.t * 0.9 + 0.3), g.boost)
+    for w in 0..2 {
+        let q = if w == 0 { 1.0 } else { -1.0 }
+        for i in 0..7 {
+            let u = i.to_f32()
+            for k in 0..3 {
+                let v = k.to_f32() / 3.0
+                let v1 = (k + 1).to_f32() / 3.0
+                let a = wing_p(g, q, roll, u, v)
+                let b = wing_p(g, q, roll, u + 1.0, v)
+                let d = wing_p(g, q, roll, u + 1.0, v1)
+                let e = wing_p(g, q, roll, u, v1)
+                let ca = warm.lerp(edge, sat(v * 0.7 + u * 0.07))
+                let cd = warm.lerp(edge, sat(v1 * 0.7 + u * 0.09))
+                let ga = 0.15 + hot * 0.4 * v
+                let gd = 0.15 + hot * 0.4 * v1 + (if k == 2 { 0.5 } else { 0.0 })
+                skin_tri(mut o, mut n, a, b, d, ca, ca, cd, ga, ga, gd)
+                skin_tri(mut o, mut n, a, d, e, ca, cd, cd, ga, gd, gd)
+            }
+            // The bright bone along each rib.
+            let r0 = wing_p(g, q, roll, u + 1.0, 0.0)
+            let r1 = wing_p(g, q, roll, u + 1.0, 1.0)
+            let lift = v3(0.0, 0.03, 0.0)
+            let w0 = r0.add(v3(0.11 * q, 0.0, 0.0))
+            skin_tri(mut o, mut n, r0.add(lift), w0.add(lift), r1.add(lift), edge, edge, edge, 0.5, 0.5, 1.0)
+        }
+    }
+}
+
+/// Sparks and drifting petals: position, size, colour, alpha.
+fn sparks(g: Game, mut o: [f32]) -> u64 {
+    let n: u64 = 0
+    for i in 0..NPART {
+        let p = g.parts[i]
+        if p.life <= 0.0 { continue }
+        let k = p.life / p.max
+        let c = hue(p.hue).scale(0.9)
+        spark(mut o, mut n, v3(p.x, p.y, g.dist - p.z), p.size * (0.4 + 0.6 * k), c, k)
+    }
+    let warm = paint(g.biome, 7)
+    for i in 0..110 {
+        let id = i.to_u32()
+        let z0 = rnd2(id, 1) * 130.0
+        let rel = fract((z0 - g.dist) / 130.0) * 130.0 - 12.0
+        let x = (rnd2(id, 2) - 0.5) * 52.0 + 2.0 * sint(g.t * 0.12 + rnd2(id, 3))
+        let y = 0.8 + 15.0 * fract(rnd2(id, 4) - g.t * 0.018) + 0.7 * sint(g.t * 0.2 + rnd2(id, 5))
+        let c = warm.lerp(hue(rnd2(id, 6)), 0.4)
+        spark(mut o, mut n, v3(x, y, 0.0 - rel), 0.13 + 0.12 * rnd2(id, 7), c, 0.75)
+    }
+    n
+}
+fn spark(mut o: [f32], mut n: u64, p: V3, size: f32, c: V3, a: f32) {
+    let i = n * 8
+    if i + 8 > o.len() { return }
+    o[i] = p.x
+    o[i + 1] = p.y
+    o[i + 2] = p.z
+    o[i + 3] = size
+    o[i + 4] = c.x
+    o[i + 5] = c.y
+    o[i + 6] = c.z
+    o[i + 7] = a
+    n += 1
+}
+
+/// Fills every per-frame buffer. `c` holds instance counts, then skin vertices, then sparks.
+@export("lt_draw")
+pub fn lt_draw(gs: [Game], mut u: [f32], mut ib: [f32], mut c: [u32], mut skin: [f32], mut pts: [f32]) {
+    draw(gs[0], mut u, mut ib, mut c, mut skin, mut pts)
+}
+fn draw(g: Game, mut u: [f32], mut ib: [f32], mut c: [u32], mut skin: [f32], mut pts: [f32]) {
+    camera(g, mut u)
+    let b = g.biome
+    let sun = v3(sunny(b, 0), sunny(b, 1), -1.0).norm()
+    put4(mut u, 6, sun, sunny(b, 2))
+    put4(mut u, 7, paint(b, 0), g.flash * (1.0 - 0.7 * g.calm))
+    put4(mut u, 8, paint(b, 1), g.hurt)
+    put4(mut u, 9, paint(b, 2), g.beat)
+    for i in 0..3 { put4(mut u, 10 + i, paint(b, 3 + i), 0.0) }
+    put4(mut u, 13, paint(b, 6), 0.0)
+    put4(mut u, 14, paint(b, 9), 0.0)
+    put4(mut u, 18, v3(g.px, g.py, 0.0), 3.0 + 11.0 * g.tail_vis)
+    for i in 0..4 {
+        let p = spine(g, 1.5 + i.to_f32() * 2.4)
+        u[76 + i] = p.x
+        u[80 + i] = p.y
+    }
+    for n in mut c { n = 0 }
+    garden(g, mut ib, mut c)
+    heavens(g, mut ib, mut c)
+    course(g, mut ib, mut c)
+    let n: u64 = 0
+    dragon(g, mut skin, mut c, mut ib, mut n)
+    c[MESHES] = (n / 12).to_u32()
+    c[MESHES + 1] = sparks(g, mut pts).to_u32()
+}

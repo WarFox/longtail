@@ -1,0 +1,57 @@
+// The leaderboard panel. It only appears where the Worker's API answers, so the game still runs
+// as plain static files anywhere else.
+const LongtailBoard = (() => {
+  const $ = id => document.getElementById(id);
+  const mem = {}, store = { get(k) { try { return localStorage.getItem(k) ?? mem[k]; } catch { return mem[k]; } }, set(k, v) { mem[k] = v; try { localStorage.setItem(k, v); } catch {} } };
+  const call = async (path, body = {}) => {
+    const r = await fetch('api/' + path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(8000) });
+    const d = await r.json(); if (!r.ok) throw Error(d.error || 'Something went wrong'); return d;
+  };
+  let player = store.get('longtail-player');
+  if (!player) { const b = crypto.getRandomValues(new Uint8Array(16)), h = [...b].map(x => x.toString(16).padStart(2, '0')).join(''); player = h.replace(/(.{8})(.{4})(.{4})(.{4})(.{12})/, '$1-$2-$3-$4-$5'); store.set('longtail-player', player); }
+  // A ready-made name, so nobody has to type their own. All fit the 14-letter limit.
+  const pick = a => a[Math.floor(Math.random() * a.length)];
+  const invent = () => pick(['Brave', 'Lucky', 'Sunny', 'Swift', 'Cosmic', 'Mango', 'Velvet', 'Golden', 'Turbo', 'Misty']) + ' ' + pick(['Comet', 'Koi', 'Otter', 'Falcon', 'Dragon', 'Tulip', 'Whale', 'Gecko', 'Rocket', 'Panda']);
+  let live = false, tab = 'today', data = { today: [], all: [], rank: null }, run = null, runId = null, flight = null;
+
+  function draw() {
+    const rows = data[tab];
+    $('rows').replaceChildren(...(rows.length ? rows.map((r, i) => {
+      const li = document.createElement('li'); if (r.me) li.className = 'me';
+      [String(i + 1), r.name, r.score.toLocaleString()].forEach(t => { const s = document.createElement('span'); s.textContent = t; li.append(s); });
+      return li;
+    }) : [Object.assign(document.createElement('li'), { className: 'none', textContent: tab === 'today' ? 'No flights yet today. Be the first.' : 'No flights yet. Be the first.' })]));
+    for (const t of ['today', 'all']) $('tab-' + t).setAttribute('aria-pressed', t === tab);
+    $('rank').textContent = data.rank ? `You're number ${data.rank.toLocaleString()} of all time` : '';
+  }
+  const say = t => { $('note').textContent = t; };
+  const asking = on => { $('sign').hidden = !on; $('rename').hidden = on || !store.get('longtail-name'); };
+  async function send() {
+    const name = store.get('longtail-name');
+    try {
+      if (flight) { say('Saving your score'); const f = flight; const id = await f.run; if (!id) throw Error("This flight couldn't be ranked. The next one can."); data = await call('score', { run: id, player, name, ...f.st }); if (flight === f) flight = null; }
+      else data = await call('name', { player, name });
+      say(''); asking(false); draw();
+    } catch (e) { say(e.name === 'TimeoutError' || e instanceof TypeError ? "Couldn't reach the leaderboard. Try again." : e.message); asking(true); }
+  }
+  $('sign').addEventListener('submit', e => { e.preventDefault(); store.set('longtail-name', $('name').value.trim()); $('name').blur(); send(); });
+  $('dice').onclick = () => { $('name').value = invent(); };
+  $('rename').onclick = () => { asking(true); $('name').focus(); };
+  for (const t of ['today', 'all']) $('tab-' + t).onclick = () => { tab = t; draw(); };
+  const open = on => { $('board').hidden = !on; };
+  $('leaders').onclick = async () => { $('lead').append($('board')); say(''); asking(false); open(true); $('lead').hidden = false; draw(); try { data = await call('board', { player }); draw(); } catch { say("Couldn't reach the leaderboard."); } };
+  $('back').onclick = () => { $('lead').hidden = true; };
+  if (location.protocol.startsWith('http')) call('board', { player }).then(d => { data = d; live = true; $('leaders').hidden = false; draw(); }).catch(() => {});
+
+  return {
+    // A resumed flight keeps the run id it took off with.
+    started(old) { flight = null; $('lead').hidden = true; runId = old || null; run = old ? Promise.resolve(old) : live ? call('run').then(d => runId = d.run).catch(() => null) : null; },
+    runId: () => runId,
+    ended(st) {
+      if (!live) return;
+      $('slot').append($('board')); open(true); say('');
+      flight = { run, st }; const name = store.get('longtail-name'); $('name').value = name || invent();
+      draw(); if (name) { asking(false); send(); } else asking(true);
+    },
+  };
+})();

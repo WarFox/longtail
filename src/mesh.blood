@@ -1,0 +1,273 @@
+/// Every model in the game, built from ellipsoids, cones and triangles at start-up.
+/// Vertex: position, normal, tint, aux. Tint picks the paint in the shader:
+/// 0 instance colour, 1 leaf, 2 cream, 3 ink, 4 glowing instance colour, 5 yellow, 6 bark.
+namespace lt
+
+pub const M_FLOWER: u64 = 0
+pub const M_TREE: u64 = 1
+pub const M_GEM: u64 = 2
+pub const M_RING: u64 = 3
+pub const M_THORN: u64 = 4
+pub const M_PILLAR: u64 = 5
+pub const M_ISLAND: u64 = 6
+pub const M_JELLY: u64 = 7
+pub const M_HEAD: u64 = 8
+pub const M_SHROOM: u64 = 9
+pub const M_WHALE: u64 = 10
+pub const MESHES: u64 = 11
+
+fn vert(mut o: [f32], mut n: u64, p: V3, m: V3, tint: f32, aux: f32) {
+    o[n] = p.x
+    o[n + 1] = p.y
+    o[n + 2] = p.z
+    o[n + 3] = m.x
+    o[n + 4] = m.y
+    o[n + 5] = m.z
+    o[n + 6] = tint
+    o[n + 7] = aux
+    n += 8
+}
+
+fn tri(mut o: [f32], mut n: u64, a: V3, b: V3, c: V3, tint: f32, aux: f32) {
+    let m = b.sub(a).cross(c.sub(a)).norm()
+    vert(mut o, mut n, a, m, tint, aux)
+    vert(mut o, mut n, b, m, tint, aux)
+    vert(mut o, mut n, c, m, tint, aux)
+}
+
+fn ball_at(u: f32, v: f32) -> V3 {
+    let s = sint(v * 0.5)
+    v3(cost(u) * s, cost(v * 0.5), sint(u) * s)
+}
+
+fn ball(mut o: [f32], mut n: u64, c: V3, r: V3, tint: f32, aux: f32, nu: u64, nv: u64) {
+    for j in 0..nv {
+        for i in 0..nu {
+            let u0 = i.to_f32() / nu.to_f32()
+            let u1 = (i + 1).to_f32() / nu.to_f32()
+            let w0 = j.to_f32() / nv.to_f32()
+            let w1 = (j + 1).to_f32() / nv.to_f32()
+            ball_v(mut o, mut n, c, r, u0, w0, tint, aux)
+            ball_v(mut o, mut n, c, r, u1, w1, tint, aux)
+            ball_v(mut o, mut n, c, r, u0, w1, tint, aux)
+            ball_v(mut o, mut n, c, r, u0, w0, tint, aux)
+            ball_v(mut o, mut n, c, r, u1, w0, tint, aux)
+            ball_v(mut o, mut n, c, r, u1, w1, tint, aux)
+        }
+    }
+}
+fn ball_v(mut o: [f32], mut n: u64, c: V3, r: V3, u: f32, w: f32, tint: f32, aux: f32) {
+    let d = ball_at(u, w)
+    let p = v3(c.x + d.x * r.x, c.y + d.y * r.y, c.z + d.z * r.z)
+    vert(mut o, mut n, p, v3(d.x / r.x, d.y / r.y, d.z / r.z).norm(), tint, aux)
+}
+
+/// A faceted cone from a disc at `a` (radius `ra`) to a disc at `b` (radius `rb`).
+fn cone(mut o: [f32], mut n: u64, a: V3, b: V3, ra: f32, rb: f32, tint: f32, aux: f32, sides: u64) {
+    let d = b.sub(a).norm()
+    let side = if absf(d.y) > 0.9 { v3(1.0, 0.0, 0.0) } else { v3(0.0, 1.0, 0.0) }
+    let e = d.cross(side).norm()
+    let f = d.cross(e)
+    for i in 0..sides {
+        let t0 = i.to_f32() / sides.to_f32()
+        let t1 = (i + 1).to_f32() / sides.to_f32()
+        let k0 = e.scale(cost(t0)).add(f.scale(sint(t0)))
+        let k1 = e.scale(cost(t1)).add(f.scale(sint(t1)))
+        let a0 = a.add(k0.scale(ra))
+        let a1 = a.add(k1.scale(ra))
+        let b0 = b.add(k0.scale(rb))
+        tri(mut o, mut n, a0, a1, b0, tint, aux)
+        if rb > 0.001 {
+            let b1 = b.add(k1.scale(rb))
+            tri(mut o, mut n, a1, b1, b0, tint, aux)
+        }
+    }
+}
+
+fn flower(mut o: [f32], mut n: u64) {
+    cone(mut o, mut n, v3(0.0, -0.2, 0.0), v3(0.0, 1.0, 0.0), 0.05, 0.035, 1.0, 0.0, 4)
+    for s in 0..2 {
+        let q = if s == 0 { 1.0 } else { -1.0 }
+        let h = 0.3 + 0.2 * s.to_f32()
+        tri(mut o, mut n, v3(0.0, h, 0.0), v3(0.32 * q, h + 0.28, 0.16), v3(0.62 * q, h + 0.3, 0.0), 1.0, 0.0)
+        tri(mut o, mut n, v3(0.0, h, 0.0), v3(0.62 * q, h + 0.3, 0.0), v3(0.32 * q, h + 0.28, -0.16), 1.0, 0.0)
+    }
+    for ring in 0..2 {
+        let big = if ring == 0 { 1.0 } else { 0.62 }
+        for i in 0..7 {
+            let a = (i.to_f32() + 0.5 * ring.to_f32()) / 7.0
+            let base = v3(cost(a) * 0.06, 1.0, sint(a) * 0.06)
+            let m0 = v3(cost(a - 0.075) * 0.46 * big, 1.16, sint(a - 0.075) * 0.46 * big)
+            let m1 = v3(cost(a + 0.075) * 0.46 * big, 1.16, sint(a + 0.075) * 0.46 * big)
+            let mid = v3(cost(a) * 0.44 * big, 1.08, sint(a) * 0.44 * big)
+            let tip = v3(cost(a) * 0.86 * big, 1.24, sint(a) * 0.86 * big)
+            let t = if ring == 0 { 0.0 } else { 4.0 }
+            tri(mut o, mut n, base, mid, m0, t, 1.0)
+            tri(mut o, mut n, base, m1, mid, t, 1.0)
+            tri(mut o, mut n, mid, tip, m0, t, 1.0)
+            tri(mut o, mut n, mid, m1, tip, t, 1.0)
+        }
+    }
+    ball(mut o, mut n, v3(0.0, 1.1, 0.0), v3(0.17, 0.13, 0.17), 5.0, 0.0, 6, 4)
+}
+
+fn tree(mut o: [f32], mut n: u64) {
+    cone(mut o, mut n, v3(0.0, -0.6, 0.0), v3(0.1, 1.7, 0.0), 0.2, 0.1, 6.0, 0.0, 6)
+    ball(mut o, mut n, v3(0.0, 2.3, 0.0), v3(0.95, 0.85, 0.95), 0.0, 0.3, 9, 6)
+    ball(mut o, mut n, v3(0.65, 1.85, 0.2), v3(0.6, 0.5, 0.6), 0.0, 0.3, 8, 5)
+    ball(mut o, mut n, v3(-0.55, 1.95, -0.25), v3(0.62, 0.52, 0.62), 0.0, 0.3, 8, 5)
+    ball(mut o, mut n, v3(0.05, 2.95, 0.1), v3(0.55, 0.48, 0.55), 0.0, 0.3, 8, 5)
+}
+
+fn gem(mut o: [f32], mut n: u64) {
+    for i in 0..6 {
+        let a = i.to_f32() / 6.0
+        let b = (i + 1).to_f32() / 6.0
+        let p = v3(cost(a) * 0.62, 0.18, sint(a) * 0.62)
+        let q = v3(cost(b) * 0.62, 0.18, sint(b) * 0.62)
+        let c = v3(cost(a) * 0.34, 0.52, sint(a) * 0.34)
+        let d = v3(cost(b) * 0.34, 0.52, sint(b) * 0.34)
+        tri(mut o, mut n, v3(0.0, -0.75, 0.0), p, q, 4.0, 0.0)
+        tri(mut o, mut n, p, c, q, 4.0, 0.0)
+        tri(mut o, mut n, q, c, d, 4.0, 0.0)
+        tri(mut o, mut n, c, v3(0.0, 0.56, 0.0), d, 2.0, 0.0)
+    }
+}
+
+fn ring_v(mut o: [f32], mut n: u64, u: f32, w: f32, tint: f32) {
+    let r = 2.5 + 0.2 * cost(w)
+    let m = v3(cost(u) * cost(w), sint(u) * cost(w), sint(w))
+    vert(mut o, mut n, v3(cost(u) * r, sint(u) * r, 0.2 * sint(w)), m, tint, 0.0)
+}
+fn hoop(mut o: [f32], mut n: u64) {
+    for i in 0..36 {
+        for j in 0..8 {
+            let t = if (i / 3) % 2 == 0 { 4.0 } else { 2.0 }
+            let u0 = i.to_f32() / 36.0
+            let u1 = (i + 1).to_f32() / 36.0
+            let w0 = j.to_f32() / 8.0
+            let w1 = (j + 1).to_f32() / 8.0
+            ring_v(mut o, mut n, u0, w0, t)
+            ring_v(mut o, mut n, u1, w1, t)
+            ring_v(mut o, mut n, u0, w1, t)
+            ring_v(mut o, mut n, u0, w0, t)
+            ring_v(mut o, mut n, u1, w0, t)
+            ring_v(mut o, mut n, u1, w1, t)
+        }
+    }
+}
+
+fn thorn(mut o: [f32], mut n: u64) {
+    ball(mut o, mut n, v3(0.0, 0.0, 0.0), v3(0.72, 0.72, 0.72), 3.0, 0.0, 9, 6)
+    // Spikes on a golden-angle spiral, so they never line up.
+    for i in 0..26 {
+        let y = 1.0 - (i.to_f32() + 0.5) / 13.0
+        let r = std.f32.sqrt(maxf(1.0 - y * y, 0.0))
+        let a = i.to_f32() * 0.381966
+        let d = v3(cost(a) * r, y, sint(a) * r)
+        let long = if i % 3 == 0 { 1.6 } else { 1.2 }
+        cone(mut o, mut n, d.scale(0.6), d.scale(long * 0.72), 0.2, 0.09, 3.0, 0.0, 5)
+        cone(mut o, mut n, d.scale(long * 0.72), d.scale(long), 0.09, 0.0, 4.0, 0.0, 5)
+    }
+}
+
+fn pillar(mut o: [f32], mut n: u64) {
+    cone(mut o, mut n, v3(0.0, -2.0, 0.0), v3(0.15, 13.0, 0.0), 1.35, 0.95, 3.0, 0.0, 6)
+    cone(mut o, mut n, v3(0.15, 13.0, 0.0), v3(0.3, 17.0, 0.0), 0.95, 0.0, 4.0, 0.0, 6)
+    for i in 0..7 {
+        let a = i.to_f32() * 0.381966
+        let y = 0.6 + i.to_f32() * 1.75
+        let d = v3(cost(a), 0.0, sint(a))
+        cone(mut o, mut n, v3(d.x * 0.8, y, d.z * 0.8), v3(d.x * 1.9, y + 1.9, d.z * 1.9), 0.42, 0.0, 4.0, 0.0, 5)
+    }
+}
+
+fn island(mut o: [f32], mut n: u64) {
+    cone(mut o, mut n, v3(0.0, 0.0, 0.0), v3(0.4, -4.4, 0.2), 3.0, 0.0, 6.0, 0.0, 9)
+    cone(mut o, mut n, v3(1.4, -0.2, 0.8), v3(1.7, -2.6, 0.9), 1.4, 0.0, 6.0, 0.0, 7)
+    ball(mut o, mut n, v3(0.0, 0.0, 0.0), v3(3.1, 0.55, 3.1), 1.0, 0.0, 12, 6)
+    cone(mut o, mut n, v3(-0.8, 0.3, 0.0), v3(-0.7, 1.9, 0.0), 0.16, 0.1, 6.0, 0.0, 5)
+    ball(mut o, mut n, v3(-0.7, 2.4, 0.0), v3(1.1, 0.9, 1.1), 0.0, 0.0, 9, 6)
+    ball(mut o, mut n, v3(0.0, 1.9, 0.5), v3(0.7, 0.6, 0.7), 0.0, 0.0, 8, 5)
+    cone(mut o, mut n, v3(1.5, 0.3, -0.5), v3(1.5, 1.3, -0.5), 0.1, 0.07, 6.0, 0.0, 5)
+    ball(mut o, mut n, v3(1.5, 1.6, -0.5), v3(0.7, 0.62, 0.7), 0.0, 0.0, 8, 5)
+}
+
+fn jelly(mut o: [f32], mut n: u64) {
+    ball(mut o, mut n, v3(0.0, 0.2, 0.0), v3(1.0, 0.85, 1.0), 4.0, 0.2, 14, 8)
+    ball(mut o, mut n, v3(0.0, -0.05, 0.0), v3(1.16, 0.3, 1.16), 2.0, 0.2, 14, 5)
+    for i in 0..8 {
+        let a = i.to_f32() / 8.0
+        let r = if i % 2 == 0 { 0.75 } else { 0.4 }
+        for k in 0..5 {
+            let y0 = -0.2 - k.to_f32() * 0.55
+            let w0 = 0.09 * (1.0 - k.to_f32() / 5.0) + 0.01
+            let p = v3(cost(a) * r, y0, sint(a) * r)
+            cone(mut o, mut n, p, v3(p.x, y0 - 0.56, p.z), w0, w0 * 0.75, 4.0, 1.0, 4)
+        }
+    }
+}
+
+fn head(mut o: [f32], mut n: u64) {
+    ball(mut o, mut n, v3(0.0, 0.08, 0.05), v3(0.64, 0.56, 0.86), 0.0, 0.0, 16, 10)
+    ball(mut o, mut n, v3(0.0, -0.02, -0.92), v3(0.44, 0.33, 0.68), 0.0, 0.0, 14, 9)
+    ball(mut o, mut n, v3(0.0, -0.25, -0.7), v3(0.4, 0.2, 0.74), 2.0, 0.0, 14, 7)
+    for s in 0..2 {
+        let q = if s == 0 { 1.0 } else { -1.0 }
+        ball(mut o, mut n, v3(0.2 * q, 0.2, -1.38), v3(0.13, 0.11, 0.15), 0.0, 0.0, 8, 5)
+        ball(mut o, mut n, v3(0.42 * q, 0.36, -0.44), v3(0.25, 0.27, 0.25), 2.0, 0.0, 12, 8)
+        ball(mut o, mut n, v3(0.5 * q, 0.38, -0.56), v3(0.16, 0.19, 0.15), 3.0, 0.0, 10, 7)
+        ball(mut o, mut n, v3(0.55 * q, 0.46, -0.67), v3(0.06, 0.06, 0.05), 7.0, 0.0, 6, 4)
+        cone(mut o, mut n, v3(0.3 * q, 0.46, 0.15), v3(0.58 * q, 1.02, 0.7), 0.17, 0.11, 5.0, 0.0, 8)
+        cone(mut o, mut n, v3(0.58 * q, 1.02, 0.7), v3(0.62 * q, 1.35, 1.55), 0.11, 0.0, 5.0, 0.0, 8)
+        cone(mut o, mut n, v3(0.5 * q, 0.1, 0.25), v3(1.4 * q, 0.42, 1.05), 0.24, 0.0, 4.0, 0.0, 5)
+        cone(mut o, mut n, v3(0.5 * q, -0.08, 0.25), v3(1.22 * q, -0.22, 1.1), 0.2, 0.0, 4.0, 0.0, 5)
+    }
+}
+
+fn shroom(mut o: [f32], mut n: u64) {
+    cone(mut o, mut n, v3(0.0, -0.4, 0.0), v3(0.0, 1.5, 0.0), 0.3, 0.2, 2.0, 0.0, 9)
+    ball(mut o, mut n, v3(0.0, 1.45, 0.0), v3(1.05, 0.62, 1.05), 0.0, 0.0, 14, 8)
+    ball(mut o, mut n, v3(0.0, 1.32, 0.0), v3(0.98, 0.3, 0.98), 2.0, 0.0, 14, 5)
+    for i in 0..6 {
+        let a = i.to_f32() / 6.0
+        ball(mut o, mut n, v3(cost(a) * 0.66, 1.87, sint(a) * 0.66), v3(0.17, 0.1, 0.17), 4.0, 0.0, 7, 4)
+    }
+    ball(mut o, mut n, v3(0.0, 2.06, 0.0), v3(0.22, 0.07, 0.22), 4.0, 0.0, 7, 4)
+}
+
+fn whale(mut o: [f32], mut n: u64) {
+    ball(mut o, mut n, v3(0.0, 0.0, 0.0), v3(1.15, 1.0, 3.1), 0.0, 0.0, 18, 12)
+    ball(mut o, mut n, v3(0.0, -0.32, -0.6), v3(1.02, 0.78, 2.3), 2.0, 0.0, 16, 9)
+    cone(mut o, mut n, v3(0.0, 0.05, 2.2), v3(0.0, 0.2, 4.4), 0.62, 0.14, 0.0, 0.0, 10)
+    cone(mut o, mut n, v3(0.0, 0.8, 0.6), v3(0.0, 1.5, 1.6), 0.3, 0.0, 0.0, 0.0, 5)
+    for s in 0..2 {
+        let q = if s == 0 { 1.0 } else { -1.0 }
+        ball(mut o, mut n, v3(0.75 * q, 0.22, 4.7), v3(0.95, 0.08, 0.42), 0.0, 0.0, 10, 5)
+        ball(mut o, mut n, v3(1.75 * q, -0.45, -0.5), v3(1.15, 0.08, 0.42), 0.0, 1.0, 10, 5)
+        ball(mut o, mut n, v3(1.02 * q, 0.02, -1.75), v3(0.09, 0.09, 0.09), 3.0, 0.0, 6, 4)
+    }
+}
+
+/// Fills `o` with every model back to back; `first` gets each one's start vertex, plus the end.
+@export("lt_meshes")
+pub fn lt_meshes(mut o: [f32], mut first: [u32]) {
+    let n: u64 = 0
+    for m in 0..MESHES {
+        first[m] = (n / 8).to_u32()
+        if m == M_FLOWER { flower(mut o, mut n) }
+        if m == M_TREE { tree(mut o, mut n) }
+        if m == M_GEM { gem(mut o, mut n) }
+        if m == M_RING { hoop(mut o, mut n) }
+        if m == M_THORN { thorn(mut o, mut n) }
+        if m == M_PILLAR { pillar(mut o, mut n) }
+        if m == M_ISLAND { island(mut o, mut n) }
+        if m == M_JELLY { jelly(mut o, mut n) }
+        if m == M_HEAD { head(mut o, mut n) }
+        if m == M_SHROOM { shroom(mut o, mut n) }
+        if m == M_WHALE { whale(mut o, mut n) }
+    }
+    first[MESHES] = (n / 8).to_u32()
+}
+
+pub fn root() {}

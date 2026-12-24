@@ -1,0 +1,605 @@
+/// The simulation: flight, patterns, collisions, score. No drawing, no sound, no host calls.
+namespace lt
+
+pub const NENT: u64 = 256
+pub const NPART: u64 = 640
+pub const NHIST: u64 = 512
+pub const HSTEP: f32 = 4.0
+
+pub const TITLE: u32 = 0
+pub const PLAY: u32 = 1
+pub const OVER: u32 = 2
+
+pub const E_NONE: u32 = 0
+pub const E_GEM: u32 = 1
+pub const E_RING: u32 = 2
+pub const E_THORN: u32 = 3
+pub const E_PILLAR: u32 = 4
+
+/// What the host hears about: `(kind, value)` pairs in `Game.ev`.
+pub const EV_GEM: u32 = 1
+pub const EV_RING: u32 = 2
+pub const EV_HIT: u32 = 3
+pub const EV_SURGE: u32 = 4
+pub const EV_SMASH: u32 = 5
+pub const EV_NEAR: u32 = 6
+pub const EV_BIOME: u32 = 7
+pub const EV_OVER: u32 = 8
+pub const EV_READY: u32 = 9
+
+@repr(C)
+@derive(Copy)
+pub struct Ent { kind: u32, used: u32, x: f32, y: f32, z: f32, r: f32, phase: f32, sweep: f32 }
+
+@repr(C)
+@derive(Copy)
+pub struct Part { x: f32, y: f32, z: f32, vx: f32, vy: f32, vz: f32, life: f32, max: f32, size: f32, hue: f32, fall: f32 }
+
+/// The whole game in one flat block. The host reads the first 24 slots for the HUD.
+@repr(C)
+pub struct Game {
+    state: u32
+    evn: u32
+    score: f32
+    dist: f32
+    tail: f32
+    meter: f32
+    surge: f32
+    combo: u32
+    best_combo: u32
+    gems: u32
+    biome: f32
+    speed: f32
+    rng: u32
+    t: f32
+    state_t: f32
+    combo_t: f32
+    ev: [f32; 32]
+    px: f32
+    py: f32
+    vx: f32
+    vy: f32
+    tx: f32
+    ty: f32
+    roll: f32
+    spin: f32
+    pitch: f32
+    tail_vis: f32
+    inv: f32
+    shake: f32
+    slow: f32
+    flash: f32
+    hurt: f32
+    boost: f32
+    beat: f32
+    music: f32
+    range: f32
+    aspect: f32
+    calm: f32
+    next_z: f32
+    lane_x: f32
+    lane_y: f32
+    pats: u32
+    ecur: u32
+    pcur: u32
+    hist_i: u32
+    spray: f32
+    ents: [Ent; 256]
+    parts: [Part; 640]
+    hx: [f32; 512]
+    hy: [f32; 512]
+}
+
+/// One frame of player input, unpacked from the host's float slots.
+@derive(Copy)
+pub struct Input {
+    dt: f32
+    mode: f32
+    ax: f32
+    ay: f32
+    dx: f32
+    dy: f32
+    kx: f32
+    ky: f32
+    surge: f32
+    music: f32
+    aspect: f32
+    calm: f32
+    auto: f32
+}
+
+@overflow(wrap)
+fn rnd(mut g: Game) -> f32 {
+    g.rng = g.rng * 1664525 + 1013904223
+    (hash_u(g.rng) >> 8).to_f32() / 16777216.0
+}
+fn rnds(mut g: Game) -> f32 { rnd(mut g) * 2.0 - 1.0 }
+
+fn emit(mut g: Game, kind: u32, value: f32) {
+    if g.evn >= 16 { return }
+    let i = (g.evn * 2).to_u64()
+    g.ev[i] = kind.to_f32()
+    g.ev[i + 1] = value
+    g.evn += 1
+}
+
+fn spawn(mut g: Game, kind: u32, x: f32, y: f32, z: f32, r: f32, sweep: f32) {
+    let i = (g.ecur % 256).to_u64()
+    g.ecur += 1
+    let phase = rnd(mut g)
+    g.ents[i] = Ent { kind, used: 0, x, y, z, r, phase, sweep }
+}
+
+fn puff(mut g: Game, x: f32, y: f32, z: f32, n: u64, power: f32, h: f32, spread: f32, size: f32) {
+    for _i in 0..n {
+        let i = (g.pcur % 640).to_u64()
+        g.pcur += 1
+        // Even directions over a sphere.
+        let c = rnds(mut g)
+        let a = rnd(mut g)
+        let s = std.f32.sqrt(maxf(1.0 - c * c, 0.0))
+        let k = power * (0.35 + 0.65 * rnd(mut g))
+        let life = 0.5 + 0.7 * rnd(mut g)
+        let hh = h + spread * rnds(mut g)
+        let sz = size * (0.5 + rnd(mut g))
+        g.parts[i] = Part {
+            x, y, z, vx: cost(a) * s * k, vy: sint(a) * s * k, vz: c * k,
+            life, max: life, size: sz, hue: hh, fall: 7.0,
+        }
+    }
+}
+
+/// Clears the run. `state` is `TITLE` for the attract flight, `PLAY` for a real one.
+@export("lt_reset")
+pub fn lt_reset(mut gs: [Game], seed: u32, state: u32) { reset(mut gs[0], seed, state) }
+
+fn reset(mut g: Game, seed: u32, state: u32) {
+    let keep = g.state == TITLE && state == PLAY && g.dist > 1.0
+    g.rng = seed
+    g.score = 0.0
+    g.tail = 0.5
+    g.meter = 0.0
+    g.surge = 0.0
+    g.combo = 0
+    g.best_combo = 0
+    g.gems = 0
+    g.combo_t = 0.0
+    g.state_t = 0.0
+    g.inv = 1.5
+    g.slow = 0.0
+    g.hurt = 0.0
+    g.shake = 0.0
+    g.pats = 0
+    g.speed = 24.0
+    g.lane_x = 0.0
+    g.lane_y = 4.5
+    g.state = state
+    g.evn = 0
+    // From the title the dragon keeps flying: only the course ahead is cleared.
+    if !keep {
+        g.px = 0.0
+        g.py = 5.0
+        g.vx = 0.0
+        g.vy = 0.0
+        g.tail_vis = 0.5
+        for i in 0..NHIST {
+            g.hx[i] = 0.0
+            g.hy[i] = 5.0
+        }
+    }
+    g.tx = g.px
+    g.ty = g.py
+    g.dist = 0.0
+    g.hist_i = 0
+    if keep { for i in 0..NHIST { g.hx[i] = g.px; g.hy[i] = g.py } }
+    g.biome = 0.0
+    g.next_z = 64.0
+    for i in 0..NENT { g.ents[i].kind = E_NONE }
+}
+
+/// Carries on a flight saved by the host: `k` is score, distance, tail, meter, gems, longest chain.
+/// Only totals are saved, so a flight survives an update that changes how `Game` is laid out.
+@export("lt_resume")
+pub fn lt_resume(mut gs: [Game], seed: u32, k: [f32]) { resume(mut gs[0], seed, k) }
+
+fn resume(mut g: Game, seed: u32, k: [f32]) {
+    reset(mut g, seed, PLAY)
+    g.score = clampf(k[0], 0.0, 100000000.0)
+    g.dist = clampf(k[1], 0.0, 1000000.0)
+    g.tail = clampf(k[2], 0.05, 1.0)
+    g.meter = clampf(k[3], 0.0, 1.0)
+    g.gems = clampf(k[4], 0.0, 1000000.0).to_u32()
+    g.best_combo = clampf(k[5], 0.0, 1000000.0).to_u32()
+    g.tail_vis = g.tail
+    g.biome = g.dist / 620.0
+    g.speed = 24.0 + 17.0 * sat(g.dist / 6000.0)
+    g.hist_i = (g.dist * HSTEP).to_u32()
+    for i in 0..NHIST { g.hx[i] = g.px; g.hy[i] = g.py }
+    // Clear air and a moment's protection to find your bearings.
+    g.next_z = g.dist + 90.0
+    g.inv = 3.0
+    g.pats = 6
+}
+
+fn lane_to(mut g: Game, reach: f32) {
+    let r = g.range
+    let x = g.lane_x + rnds(mut g) * reach
+    if x > r * 0.8 { x = r * 0.8 - rnd(mut g) * r * 0.6 }
+    if x < 0.0 - r * 0.8 { x = rnd(mut g) * r * 0.6 - r * 0.8 }
+    g.lane_x = x
+    g.lane_y = clampf(g.lane_y + rnds(mut g) * reach * 0.7, 2.2, 8.6)
+}
+
+/// Lays the next stretch of course. One step is one eighth note at the current speed, and the
+/// first step is moved onto the beat, so gems arrive in time with the music.
+fn lay(mut g: Game) {
+    let sp = g.speed * 0.25
+    let eta = g.music + (g.next_z - g.dist) / g.speed
+    g.next_z += (1.0 - fract(eta * 2.0)) * 0.5 * g.speed
+    let hard = sat(g.dist / 3200.0)
+    let z = g.next_z
+    let r = g.range
+    let kind: u32 = 0
+    if g.pats >= 2 {
+        kind = (rnd(mut g) * 7.0).to_u32()
+        if g.pats % 5 == 2 { kind = 1 }
+    }
+    if g.pats == 1 { kind = 1 }
+    let steps: f32 = 12.0
+    let x0 = g.lane_x
+    let y0 = g.lane_y
+    if kind == 0 {
+        // A corkscrew of gems.
+        let ph = rnd(mut g)
+        let turn = if rnd(mut g) < 0.5 { 1.0 } else { -1.0 }
+        for i in 0..14 {
+            let k = i.to_f32() / 14.0
+            let e = sat(k * 4.0)
+            let x = mix(x0, r * 0.62 * cost(ph + turn * k * 1.25), e)
+            let y = mix(y0, 5.2 + 2.7 * sint(ph + turn * k * 1.25), e)
+            spawn(mut g, E_GEM, x, y, z + sp * i.to_f32(), 0.8, 0.0)
+            g.lane_x = x
+            g.lane_y = y
+        }
+        steps = 14.0
+        if g.pats > 5 { spawn(mut g, E_THORN, 0.0, 5.2, z + sp * 8.0, 1.3 + hard * 0.4, 0.0) }
+    }
+    if kind == 1 {
+        // Hoops to thread, with gems between them.
+        for i in 0..4 {
+            lane_to(mut g, r * 0.75)
+            let at = z + sp * (i.to_f32() * 4.0)
+            let lx = g.lane_x
+            let ly = clampf(g.lane_y, 3.0, 8.0)
+            spawn(mut g, E_RING, lx, ly, at, 2.5, 0.0)
+            spawn(mut g, E_GEM, lx, ly, at + sp, 0.8, 0.0)
+            spawn(mut g, E_GEM, lx, ly, at + sp * 2.0, 0.8, 0.0)
+        }
+        steps = 16.0
+    }
+    if kind == 2 || kind == 6 {
+        // A thorn thicket. The gems mark a lane that is always clear.
+        for i in 0..12 {
+            if i % 3 == 0 { lane_to(mut g, r * 0.6) }
+            let at = z + sp * i.to_f32()
+            let lx = g.lane_x
+            let ly = g.lane_y
+            spawn(mut g, E_GEM, lx, ly, at, 0.8, 0.0)
+            let many: u64 = if rnd(mut g) < hard { 2 } else { 1 }
+            for _j in 0..many {
+                let a = rnd(mut g)
+                let d = 3.9 + 2.6 * rnd(mut g) - hard * 0.5
+                let x = lx + cost(a) * d
+                let y = ly + sint(a) * d
+                if y > 0.8 && y < 10.5 { spawn(mut g, E_THORN, x, y, at, 1.05 + 0.4 * rnd(mut g), 0.0) }
+            }
+        }
+    }
+    if kind == 3 {
+        // Slalom between pillars that rise out of the river.
+        let side = if rnd(mut g) < 0.5 { 1.0 } else { -1.0 }
+        for i in 0..5 {
+            let at = z + sp * (i.to_f32() * 3.0)
+            let px = side * r * 0.3
+            spawn(mut g, E_PILLAR, px, 0.0, at, 1.25, 0.0)
+            if hard > 0.35 { spawn(mut g, E_PILLAR, side * (r * 0.3 + 5.4), 0.0, at + sp, 1.25, 0.0) }
+            for k in 0..3 {
+                let h = (k.to_f32() - 1.0) * 0.5
+                let gx = px - side * 3.6
+                g.lane_y = clampf(g.lane_y + rnds(mut g) * 0.9, 2.4, 7.0)
+                let ly = g.lane_y
+                spawn(mut g, E_GEM, gx + side * absf(h) * 1.2, ly, at + sp * h * 1.6, 0.8, 0.0)
+                g.lane_x = gx
+            }
+            side = 0.0 - side
+        }
+        steps = 15.0
+    }
+    if kind == 4 {
+        // Thorns that swing across the river.
+        for i in 0..6 {
+            let at = z + sp * (i.to_f32() * 2.0)
+            let y = 2.4 + 5.6 * rnd(mut g)
+            spawn(mut g, E_THORN, 0.0, y, at, 1.25, r * (0.5 + 0.35 * rnd(mut g)))
+            let gy = if y > 5.2 { y - 3.4 } else { y + 3.4 }
+            lane_to(mut g, r * 0.4)
+            g.lane_y = gy
+            let lx = g.lane_x
+            spawn(mut g, E_GEM, lx, gy, at, 0.8, 0.0)
+            spawn(mut g, E_GEM, lx, gy, at + sp, 0.8, 0.0)
+        }
+    }
+    if kind == 5 {
+        // A wreath of thorns with a hoop at its heart.
+        for w in 0..2 {
+            lane_to(mut g, r * 0.6)
+            g.lane_y = clampf(g.lane_y, 4.4, 6.4)
+            let lx = g.lane_x
+            let ly = g.lane_y
+            let at = z + sp * (3.0 + w.to_f32() * 6.0)
+            for k in 0..3 { spawn(mut g, E_GEM, lx, ly, at - sp * (3.0 - k.to_f32()), 0.8, 0.0) }
+            spawn(mut g, E_RING, lx, ly, at, 2.5, 0.0)
+            for k in 0..8 {
+                let a = k.to_f32() / 8.0 + 0.06
+                let y = ly + sint(a) * 4.5
+                if y > 0.6 { spawn(mut g, E_THORN, lx + cost(a) * 4.5, y, at, 1.1, 0.0) }
+            }
+        }
+        steps = 14.0
+    }
+    g.next_z = z + sp * (steps + mix(3.0, 1.0, hard))
+    g.pats += 1
+}
+
+pub fn ent_x(e: Ent, t: f32) -> f32 { e.x + e.sweep * sint(t * 0.23 + e.phase) }
+
+fn gain(mut g: Game, pts: f32) {
+    let mult = 1.0 + (g.combo / 12).to_f32()
+    g.score += pts * minf(mult, 9.0)
+}
+
+fn collect(mut g: Game, i: u64) {
+    let e = g.ents[i]
+    g.ents[i].kind = E_NONE
+    g.combo += 1
+    g.gems += 1
+    if g.combo > g.best_combo { g.best_combo = g.combo }
+    g.combo_t = 2.6
+    gain(mut g, 10.0)
+    g.tail = minf(g.tail + 0.011, 1.0)
+    let was = g.meter
+    if g.surge <= 0.0 { g.meter = minf(g.meter + 0.03, 1.0) }
+    if was < 1.0 && g.meter >= 1.0 { emit(mut g, EV_READY, 0.0) }
+    let c = g.combo
+    let h = c.to_f32() * 0.045
+    emit(mut g, EV_GEM, c.to_f32())
+    puff(mut g, e.x, e.y, e.z + 1.0, 9, 7.0, h, 0.08, 0.32)
+}
+
+fn strike(mut g: Game, i: u64) {
+    let e = g.ents[i]
+    let ex = ent_x(e, g.t)
+    let ey = if e.kind == E_PILLAR { g.py } else { e.y }
+    if g.surge > 0.0 {
+        g.ents[i].kind = E_NONE
+        gain(mut g, 100.0)
+        emit(mut g, EV_SMASH, 0.0)
+        puff(mut g, ex, ey, e.z, 46, 19.0, rnd(mut g), 0.3, 0.7)
+        g.shake = maxf(g.shake, 0.5)
+        g.flash = maxf(g.flash, 0.25)
+        return
+    }
+    if g.inv > 0.0 || g.state != PLAY { return }
+    g.ents[i].used = 1
+    g.tail -= 0.3
+    g.combo = 0
+    g.inv = 1.8
+    g.slow = 0.35
+    g.hurt = 1.0
+    g.shake = 1.0
+    puff(mut g, g.px, g.py, g.dist, 60, 13.0, 0.95, 0.12, 0.6)
+    if g.tail < 0.02 {
+        g.tail = 0.0
+        g.state = OVER
+        g.state_t = 0.0
+        g.slow = 1.1
+        emit(mut g, EV_OVER, 0.0)
+        puff(mut g, g.px, g.py, g.dist, 150, 22.0, 0.5, 0.5, 0.9)
+    } else {
+        emit(mut g, EV_HIT, 0.0)
+    }
+}
+
+/// Steers toward the next gem or hoop: the title-screen flight, and the test pilot.
+fn autopilot(mut g: Game) {
+    let best: f32 = 60.0
+    for i in 0..NENT {
+        let e = g.ents[i]
+        let d = e.z - g.dist
+        if (e.kind == E_GEM || e.kind == E_RING) && d > 0.5 && d < best {
+            best = d
+            g.tx = e.x
+            g.ty = e.y
+        }
+    }
+}
+
+fn step(mut g: Game, k: Input) {
+    g.evn = 0
+    g.music = k.music
+    g.aspect = k.aspect
+    g.calm = k.calm
+    g.range = clampf(3.6 + k.aspect * 3.6, 5.0, 9.0)
+    g.beat = exp(0.0 - fract(k.music * 2.0) * 3.2)
+    let raw = k.dt
+    // Time bends for a moment after a hit.
+    g.slow = maxf(g.slow - raw, 0.0)
+    let dt = if g.slow > 0.0 { raw * 0.3 } else { raw }
+    g.t += dt
+    g.state_t += raw
+    g.inv = maxf(g.inv - dt, 0.0)
+    g.shake = maxf(g.shake - raw * 1.9, 0.0)
+    g.flash = maxf(g.flash - raw * 2.5, 0.0)
+    g.hurt = maxf(g.hurt - raw * 1.4, 0.0)
+
+    let r = g.range
+    if k.auto > 0.5 || g.state == TITLE { autopilot(mut g) } else {
+        if k.mode > 0.5 && k.mode < 1.5 {
+            g.tx = k.ax * r * 1.43
+            g.ty = 5.6 - k.ay * 6.76
+        }
+        g.tx += k.dx * r * 3.12 + k.kx * 22.1 * dt
+        g.ty += k.dy * 14.3 + k.ky * 18.2 * dt
+    }
+    g.tx = clampf(g.tx, 0.0 - r, r)
+    g.ty = clampf(g.ty, 0.9, 10.4)
+    let lag = ease_k(if g.state == TITLE { 3.2 } else { 13.0 }, dt)
+    let ox = g.px
+    let oy = g.py
+    if g.state != OVER {
+        g.px += (g.tx - g.px) * lag
+        g.py += (g.ty - g.py) * lag
+    } else {
+        g.py = maxf(g.py - g.state_t * 2.0 * dt, 0.6)
+    }
+    if dt > 0.0001 {
+        let s = ease_k(9.0, dt)
+        g.vx += ((g.px - ox) / dt - g.vx) * s
+        g.vy += ((g.py - oy) / dt - g.vy) * s
+    }
+    g.roll += (clampf(0.0 - g.vx * 0.055, -1.0, 1.0) - g.roll) * ease_k(8.0, dt)
+    g.pitch += (clampf(g.vy * 0.045, -0.7, 0.7) - g.pitch) * ease_k(8.0, dt)
+
+    // Surge: spend a full meter to become unstoppable.
+    if g.state == PLAY && g.meter >= 1.0 && g.surge <= 0.0 && k.surge > 0.5 {
+        g.surge = 6.0
+        g.spin = 1.0
+        g.flash = 0.6
+        emit(mut g, EV_SURGE, 0.0)
+        puff(mut g, g.px, g.py, g.dist, 60, 16.0, 0.12, 0.5, 0.6)
+    }
+    if g.surge > 0.0 {
+        g.surge = maxf(g.surge - dt, 0.0)
+        g.meter = g.surge / 6.0
+        if g.surge <= 0.0 { g.inv = 1.2 }
+    }
+    g.spin = maxf(g.spin - dt * 1.5, 0.0)
+    g.boost += ((if g.surge > 0.0 { 1.0 } else { 0.0 }) - g.boost) * ease_k(4.0, dt)
+
+    let cruise = 24.0 + 17.0 * sat(g.dist / 6000.0)
+    let want = if g.state == OVER { 5.0 } else { cruise * (1.0 + 0.6 * g.boost) }
+    g.speed += (want - g.speed) * ease_k(2.5, dt)
+    let was = g.dist
+    g.dist += g.speed * dt
+    if g.state == PLAY { g.score += (g.dist - was) * 0.5 }
+
+    // Remember the flight path; the tail follows it.
+    let to = (g.dist * HSTEP).to_u32()
+    while g.hist_i < to {
+        g.hist_i += 1
+        let i = (g.hist_i % 512).to_u64()
+        g.hx[i] = g.px
+        g.hy[i] = g.py
+    }
+    g.tail_vis += (g.tail - g.tail_vis) * ease_k(3.0, dt)
+
+    let bi = g.dist / 620.0
+    if g.state == TITLE { bi = g.dist / 260.0 }
+    if floorf(bi) != floorf(g.biome) && g.state == PLAY { emit(mut g, EV_BIOME, floorf(bi)) }
+    g.biome = bi
+
+    while g.next_z < g.dist + 185.0 { lay(mut g) }
+
+    if g.combo > 0 {
+        g.combo_t -= dt
+        if g.combo_t <= 0.0 { g.combo = 0 }
+    }
+
+    let pull = if g.surge > 0.0 { 8.0 } else { 3.1 }
+    for i in 0..NENT {
+        let e = g.ents[i]
+        if e.kind == E_NONE { continue }
+        let d = e.z - g.dist
+        if d < -16.0 { g.ents[i].kind = E_NONE; continue }
+        if d > 26.0 { continue }
+        let dx = ent_x(e, g.t) - g.px
+        let dy = if e.kind == E_PILLAR { 0.0 } else { e.y - g.py }
+        let q = std.f32.sqrt(dx * dx + dy * dy)
+        if e.kind == E_GEM {
+            if d < 13.0 && d > -2.0 && q < pull {
+                let s = ease_k(9.0, dt)
+                g.ents[i].x += (g.px - e.x) * s
+                g.ents[i].y += (g.py - e.y) * s
+            }
+            if d < 1.4 && d > -2.5 && q < 1.9 { collect(mut g, i) }
+        }
+        // A plane crossing this frame, so nothing is skipped at speed.
+        let crossed = d <= 0.0 && e.used == 0
+        if e.kind == E_RING && crossed {
+            g.ents[i].used = 1
+            if q < 2.7 {
+                g.combo += 3
+                g.combo_t = 3.0
+                gain(mut g, 50.0)
+                g.tail = minf(g.tail + 0.03, 1.0)
+                if g.surge <= 0.0 && g.meter < 1.0 {
+                    g.meter = minf(g.meter + 0.1, 1.0)
+                    if g.meter >= 1.0 { emit(mut g, EV_READY, 0.0) }
+                }
+                emit(mut g, EV_RING, g.combo.to_f32())
+                for a in 0..24 {
+                    let u = a.to_f32() / 24.0
+                    puff(mut g, e.x + 2.5 * cost(u), e.y + 2.5 * sint(u), e.z, 1, 5.0, u, 0.02, 0.5)
+                }
+            }
+        }
+        if (e.kind == E_THORN || e.kind == E_PILLAR) && e.used == 0 {
+            let hitr = e.r + (if g.surge > 0.0 { 2.6 } else { 0.42 })
+            let ahead = if g.surge > 0.0 { 5.0 } else { 0.9 }
+            if d < ahead && d > -0.9 && q < hitr { strike(mut g, i) } else {
+                if d < -0.9 {
+                    g.ents[i].used = 1
+                    if q < e.r + 1.5 && g.state == PLAY && g.surge <= 0.0 && g.inv <= 0.0 {
+                        gain(mut g, 25.0)
+                        emit(mut g, EV_NEAR, 0.0)
+                    }
+                }
+            }
+        }
+    }
+
+    // Skimming the river throws up spray; surging leaves sparks.
+    g.spray += dt * (if g.py < 2.0 { 70.0 } else { 0.0 })
+    while g.spray > 1.0 {
+        g.spray -= 1.0
+        let sx = g.px + rnds(mut g) * 1.6
+        puff(mut g, sx, 0.15, g.dist - 0.5, 1, 5.0, 0.56, 0.05, 0.3)
+    }
+    if g.boost > 0.4 {
+        let hh = rnd(mut g)
+        puff(mut g, g.px + rnds(mut g), g.py + rnds(mut g), g.dist - 2.5, 2, 4.0, hh, 0.1, 0.3)
+    }
+    for i in 0..NPART {
+        let p = g.parts[i]
+        if p.life <= 0.0 { continue }
+        let drag = 1.0 - minf(dt * 1.6, 0.9)
+        g.parts[i].life = p.life - dt
+        g.parts[i].x = p.x + p.vx * dt
+        g.parts[i].y = maxf(p.y + p.vy * dt, 0.05)
+        g.parts[i].z = p.z + (p.vz + g.speed * 0.55) * dt
+        g.parts[i].vx = p.vx * drag
+        g.parts[i].vy = p.vy * drag - p.fall * dt
+        g.parts[i].vz = p.vz * drag
+    }
+}
+
+@export("lt_step")
+pub fn lt_step(mut gs: [Game], k: [f32]) {
+    step(mut gs[0], Input {
+        dt: clampf(k[0], 0.0, 0.05), mode: k[1], ax: k[2], ay: k[3], dx: k[4], dy: k[5],
+        kx: k[6], ky: k[7], surge: k[8], music: k[9], aspect: k[10], calm: k[11], auto: k[12],
+    })
+}
+
+@export("lt_size")
+pub fn lt_size() -> u32 { std.mem.size_of<Game>().to_u32() }

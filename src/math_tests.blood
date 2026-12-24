@@ -1,0 +1,26 @@
+namespace lt
+
+test "sine and exp2 stay close to the real values" {
+    assert absf(sint(0.25) - 1.0) < 0.0001
+    assert absf(sint(0.5)) < 0.0001
+    assert absf(sint(-0.25) + 1.0) < 0.0001
+    assert absf(sint(1000.125) - 0.70710678) < 0.001
+    assert absf(exp2(3.0) - 8.0) < 0.001
+    assert absf(exp2(-1.5) - 0.35355339) < 0.0001
+}
+
+test "the river stays clear of land where the dragon flies" {
+    for z in 0..4000 { assert ground(0.0, z.to_f32()) < 0.0 }
+}
+
+test "cell randomness covers 0..1 and never leaves it" {
+    let lo: f32 = 1.0
+    let hi: f32 = 0.0
+    for i in 0..2000 {
+        let r = rnd2(i.to_u32(), 3)
+        lo = minf(lo, r)
+        hi = maxf(hi, r)
+    }
+    assert lo >= 0.0 && lo < 0.01
+    assert hi < 1.0 && hi > 0.99
+}

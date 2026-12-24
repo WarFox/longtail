@@ -1,0 +1,102 @@
+/// Small float maths. wasm32 has no libm, so sine and exp2 are written here.
+namespace lt
+
+@inline
+pub fn floorf(x: f32) -> f32 { std.f32.floor(x) }
+@inline
+pub fn fract(x: f32) -> f32 { x - floorf(x) }
+@inline
+pub fn absf(x: f32) -> f32 { std.f32.abs(x) }
+@inline
+pub fn minf(a: f32, b: f32) -> f32 { if a < b { a } else { b } }
+@inline
+pub fn maxf(a: f32, b: f32) -> f32 { if a > b { a } else { b } }
+@inline
+pub fn clampf(x: f32, lo: f32, hi: f32) -> f32 { minf(maxf(x, lo), hi) }
+@inline
+pub fn sat(x: f32) -> f32 { clampf(x, 0.0, 1.0) }
+@inline
+pub fn mix(a: f32, b: f32, t: f32) -> f32 { a + (b - a) * t }
+
+pub fn smooth(lo: f32, hi: f32, x: f32) -> f32 {
+    let t = sat((x - lo) / (hi - lo))
+    t * t * (3.0 - 2.0 * t)
+}
+
+/// Sine of an angle given in turns: `sint(0.25) == 1`.
+pub fn sint(turns: f32) -> f32 {
+    let p: f32 = fract(turns)
+    if p > 0.75 { p -= 1.0 } else { if p > 0.25 { p = 0.5 - p } }
+    let y = p * 6.2831853
+    let q = y * y
+    y * (1.0 + q * (-0.16666667 + q * (0.008333333 + q * (-0.00019841270 + q * 0.0000027557319))))
+}
+@inline
+pub fn cost(turns: f32) -> f32 { sint(turns + 0.25) }
+/// Sine of an angle in radians.
+@inline
+pub fn sinr(x: f32) -> f32 { sint(x * 0.15915494) }
+@inline
+pub fn cosr(x: f32) -> f32 { sint(x * 0.15915494 + 0.25) }
+
+pub fn exp2(x: f32) -> f32 {
+    let c = clampf(x, -40.0, 40.0)
+    let i = floorf(c)
+    let f = c - i
+    let m = 1.0 + f * (0.6931472 + f * (0.2402265 + f * (0.0555041 + f * (0.0096181 + f * 0.0013334))))
+    m * std.f32.from_bits((i + 127.0).to_u32() << 23)
+}
+@inline
+pub fn exp(x: f32) -> f32 { exp2(x * 1.442695) }
+/// Frame-rate independent smoothing factor.
+@inline
+pub fn ease_k(rate: f32, dt: f32) -> f32 { 1.0 - exp(0.0 - rate * dt) }
+/// Grows past 1 and settles: what makes the flowers pop open.
+pub fn back_out(x: f32) -> f32 {
+    let t = sat(x) - 1.0
+    1.0 + t * t * (2.9 * t + 1.9)
+}
+
+@overflow(wrap)
+pub fn hash_u(n: u32) -> u32 {
+    let x: u32 = n * 747796405 + 2891336453
+    x = ((x >> ((x >> 28) + 4)) ^ x) * 277803737
+    (x >> 22) ^ x
+}
+/// A stable random number in 0..1 for cell `a`, slot `b`.
+@overflow(wrap)
+pub fn rnd2(a: u32, b: u32) -> f32 { (hash_u(a * 131 + b * 7919 + 17) >> 8).to_f32() / 16777216.0 }
+
+@derive(Copy)
+pub struct V3 { x: f32, y: f32, z: f32 }
+@inline
+pub fn v3(x: f32, y: f32, z: f32) -> V3 { V3 { x, y, z } }
+pub fn V3.add(a: V3, b: V3) -> V3 { v3(a.x + b.x, a.y + b.y, a.z + b.z) }
+pub fn V3.sub(a: V3, b: V3) -> V3 { v3(a.x - b.x, a.y - b.y, a.z - b.z) }
+pub fn V3.scale(a: V3, k: f32) -> V3 { v3(a.x * k, a.y * k, a.z * k) }
+pub fn V3.dot(a: V3, b: V3) -> f32 { a.x * b.x + a.y * b.y + a.z * b.z }
+pub fn V3.cross(a: V3, b: V3) -> V3 {
+    v3(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x)
+}
+pub fn V3.norm(a: V3) -> V3 { a.scale(1.0 / maxf(std.f32.sqrt(a.dot(a)), 0.00001)) }
+pub fn V3.lerp(a: V3, b: V3, t: f32) -> V3 { v3(mix(a.x, b.x, t), mix(a.y, b.y, t), mix(a.z, b.z, t)) }
+
+/// A looping rainbow; `h` is in turns.
+pub fn hue(h: f32) -> V3 {
+    v3(0.5 + 0.5 * cost(h), 0.42 + 0.42 * cost(h - 0.36), 0.52 + 0.48 * cost(h - 0.67))
+}
+/// `0xRRGGBB` as linear light.
+pub fn rgb(hex: u32) -> V3 {
+    let r = ((hex >> 16) & 255).to_f32() / 255.0
+    let g = ((hex >> 8) & 255).to_f32() / 255.0
+    let b = (hex & 255).to_f32() / 255.0
+    v3(lin(r), lin(g), lin(b))
+}
+priv fn lin(c: f32) -> f32 { c * (c * (c * 0.305306 + 0.682171) + 0.012523) }
+
+/// Land height. `ground()` in the terrain shader is the same formula.
+pub fn ground(x: f32, z: f32) -> f32 {
+    let a = absf(x + 3.0 * sinr(z * 0.021))
+    let v = smooth(8.5, 25.0, a)
+    v * (6.5 + 3.2 * sinr(x * 0.11 + z * 0.043) + 2.4 * sinr(z * 0.087 - x * 0.06)) - 1.3
+}

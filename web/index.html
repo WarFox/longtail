@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Longtail</title>
+<meta name="claude:search" content="Longtail is a colourful 3D browser game, an endless flyer in the family of runners and rail shooters. You steer a glowing sky dragon low over a mirror-still river while flowers burst open on both banks, collecting gems in time with the music to grow its tail, threading hoops and dodging thorns. A full meter triggers a surge that smashes everything. Drag, mouse or arrow keys.">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Cpath d=%27M16 2 28 12 16 30 4 12z%27 fill=%27%23ff2f6b%27/%3E%3Cpath d=%27M4 12h24L16 2z%27 fill=%27%23ffd02e%27/%3E%3C/svg%3E">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Shrikhand&family=Figtree:wght@500;700;800&display=swap">
+<style>
+:root{color-scheme:dark;--ink:#3a0f3f;--cream:#fff6e4;--sun:#ffd02e;--rose:#ff2f6b;--t:env(safe-area-inset-top,0px);--b:env(safe-area-inset-bottom,0px)}
+*{box-sizing:border-box;margin:0;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;overflow:hidden;background:#ff7a9c;touch-action:none;user-select:none;-webkit-user-select:none;overscroll-behavior:none}
+body{font:700 16px/1.4 Figtree,system-ui,sans-serif;color:var(--cream)}
+canvas{position:fixed;inset:0;width:100%;height:100%;display:block}
+button{font:inherit;border:0;cursor:pointer;color:inherit;background:none;touch-action:manipulation}
+button:focus-visible{outline:3px solid var(--cream);outline-offset:3px}
+[hidden]{display:none!important}
+.big{font-family:Shrikhand,Georgia,serif;font-weight:400;line-height:1}
+.layer{position:fixed;inset:0;pointer-events:none;display:flex;flex-direction:column;align-items:center;padding:calc(18px + var(--t)) 20px calc(26px + var(--b));text-align:center;text-shadow:0 2px 14px #3a0f3f66}
+.layer button{pointer-events:auto}
+#title h1{font-size:clamp(60px,min(20vw,20vh),180px);transform:rotate(-4deg);margin:max(56px,5vh) 0 14px}
+#title p,#over p{font-size:clamp(17px,2.2vw,21px);max-width:24em;text-wrap:balance}
+.go{background:var(--sun);color:var(--ink);font:800 21px Figtree,system-ui,sans-serif;padding:17px 44px;border-radius:99px;box-shadow:0 6px 0 #c4760a,0 14px 34px #3a0f3f55;text-shadow:none;transition:transform .12s,box-shadow .12s}
+.go:active{transform:translateY(5px);box-shadow:0 1px 0 #c4760a}
+.go:disabled{background:var(--cream);cursor:wait}
+.foot{margin-top:auto;display:grid;gap:14px;justify-items:center}
+.small{max-width:34em;text-wrap:balance;font-size:14px;font-weight:700;opacity:.95}
+#hud .top{width:100%;display:flex;justify-content:space-between;align-items:flex-start;padding-right:104px}
+#score{font-size:clamp(40px,9vw,64px)}
+#mult{font-size:26px;color:var(--sun);transform-origin:0 50%;text-align:left;min-height:28px}
+#tail{width:min(38vw,210px);height:12px;border-radius:9px;background:#3a0f3f66;overflow:hidden;margin-top:8px}
+#tail i{display:block;height:100%;border-radius:9px;background:linear-gradient(90deg,#ff3348,#ff2f9e,#5a43ff,#19dcff);transform-origin:0 0}
+#pop{position:fixed;left:0;right:0;top:27%;font-size:clamp(34px,8vw,64px);opacity:0}
+#pop.on{animation:pop 1.5s both}
+@keyframes pop{0%{opacity:0;transform:scale(.5) rotate(-6deg)}14%{opacity:1;transform:scale(1.1) rotate(-3deg)}24%,70%{opacity:1;transform:scale(1) rotate(-3deg)}100%{opacity:0;transform:translateY(-40px) rotate(-3deg)}}
+.surge{position:fixed;bottom:calc(26px + var(--b));width:92px;height:92px;border-radius:50%;display:grid;place-items:center;font:800 16px Figtree,system-ui,sans-serif;color:var(--cream);background:conic-gradient(var(--sun) calc(var(--m,0)*360deg),#3a0f3f80 0);opacity:.85}
+.surge.l{left:calc(20px + env(safe-area-inset-left,0px))}.surge.r{right:calc(20px + env(safe-area-inset-right,0px))}
+.surge span{width:72px;height:72px;border-radius:50%;background:var(--ink);display:grid;place-items:center}
+.surge.ready{opacity:1;animation:beat .5s infinite}
+.surge.ready span{background:var(--rose)}
+@keyframes beat{0%{transform:scale(1.13)}100%{transform:scale(1)}}
+#tools{position:fixed;z-index:3;right:calc(14px + env(safe-area-inset-right,0px));top:calc(14px + var(--t));display:flex;gap:6px}
+#tools button{width:46px;height:46px;border-radius:50%;background:#3a0f3f66;display:grid;place-items:center}
+#tools svg{width:22px;height:22px;fill:none;stroke:var(--cream);stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
+#over{justify-content:center;gap:16px;background:#3a0f3f73}
+#over .n{font-size:clamp(72px,22vw,150px)}
+#over dl{display:flex;gap:30px}
+#over dt{font-size:14px}#over dd{margin:0;font:400 27px Shrikhand,Georgia,serif}
+#over .go{margin-top:12px}
+#over{overflow-y:auto;touch-action:pan-y;pointer-events:auto;justify-content:safe center}
+#board{width:min(100%,380px);background:var(--ink);border-radius:22px;padding:14px 16px 16px;pointer-events:auto;text-shadow:none;text-align:left}
+#board .tabs{display:flex;gap:6px;margin-bottom:6px}
+#board .tabs button{flex:1;height:44px;border-radius:14px;font-weight:800}
+#board .tabs button[aria-pressed=true]{background:var(--rose)}
+#rows{list-style:none;padding:0;max-height:31vh;overflow-y:auto;touch-action:pan-y}
+#rows li{display:grid;grid-template-columns:26px minmax(0,1fr) auto;gap:8px;padding:5px 8px;border-radius:10px;font-variant-numeric:tabular-nums}
+#rows li span:nth-child(2){overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#rows li.me{background:var(--sun);color:var(--ink)}#rows li.none{display:block}
+#rank,#note{font-size:14px;padding:4px 8px 0}#rank:empty,#note:empty{display:none}
+#sign{display:flex;gap:8px;margin-top:10px}
+#sign input{flex:1;min-width:0;height:48px;border:0;border-radius:14px;padding:0 14px;font:700 16px Figtree,system-ui,sans-serif;background:var(--cream);color:var(--ink);user-select:text;-webkit-user-select:text}
+#sign #dice{flex:none;width:48px;padding:0;display:grid;place-items:center;background:var(--rose);color:var(--cream)}
+#sign button{height:48px;padding:0 16px;border-radius:14px;background:var(--sun);color:var(--ink);font-weight:800}
+#rename,#leaders,#fresh{min-height:44px;padding:0 10px;text-decoration:underline;text-underline-offset:4px}
+#slot{display:contents}
+#steer{display:grid;grid-template-columns:1fr auto;gap:2px 12px;width:min(100%,320px);background:var(--ink);border-radius:22px;padding:16px 20px 12px;pointer-events:auto;text-align:left;text-shadow:none;font-size:18px}
+#steer output{font-variant-numeric:tabular-nums;color:var(--sun)}
+#steer input{grid-column:1/-1;appearance:none;-webkit-appearance:none;width:100%;height:44px;margin:0;background:none;touch-action:none;cursor:pointer}
+#steer input::-webkit-slider-runnable-track{height:10px;border-radius:9px;background:linear-gradient(90deg,#ff2f9e,#5a43ff,#19dcff)}
+#steer input::-moz-range-track{height:10px;border-radius:9px;background:linear-gradient(90deg,#ff2f9e,#5a43ff,#19dcff)}
+#steer input::-webkit-slider-thumb{-webkit-appearance:none;width:34px;height:34px;margin-top:-12px;border-radius:50%;background:var(--sun);border:4px solid var(--cream)}
+#steer input::-moz-range-thumb{width:26px;height:26px;border-radius:50%;background:var(--sun);border:4px solid var(--cream)}
+#steer input:focus-visible{outline:3px solid var(--cream);border-radius:14px}
+#fail{position:fixed;inset:0;display:grid;place-items:center;padding:30px;background:var(--ink);text-align:center;z-index:9}
+@media (prefers-reduced-motion:reduce){.surge.ready,#pop.on{animation-duration:3s}.surge.ready{animation:none}}
+</style>
+</head>
+<body>
+<canvas id="c" aria-label="Longtail game view"></canvas>
+<div id="hud" class="layer" hidden>
+  <div class="top"><div style="text-align:left"><div id="score" class="big">0</div><div id="tail" role="img" aria-label="Tail length"><i></i></div><div id="mult" class="big"></div></div></div>
+  <div id="pop" class="big" aria-live="polite"></div>
+  <button class="surge l" aria-label="Surge, left"><span>Surge</span></button>
+  <button class="surge r" aria-label="Surge, right"><span>Surge</span></button>
+</div>
+<div id="title" class="layer">
+  <h1 class="big">Longtail</h1>
+  <div class="foot">
+    <p>Grow your tail. Wake the flowers. Mind the thorns.</p>
+    <button id="play" class="go" disabled>Tuning up</button>
+    <button id="fresh" hidden>Start a new flight</button>
+    <div class="small" id="how">Drag anywhere to fly</div>
+    <button id="leaders" hidden>Leaderboard</button>
+    <div class="small" id="slow" hidden>Your browser isn't using your graphics card, so this is the simple version. Turn on hardware acceleration in its settings to see the full one.</div>
+    <div class="small" id="made">Written in Blood</div>
+  </div>
+</div>
+<div id="over" class="layer" hidden>
+  <p id="verdict">Your tail ran out</p>
+  <div class="n big" id="fs">0</div>
+  <dl><div><dt>Best</dt><dd id="fb">0</dd></div><div><dt>Gems</dt><dd id="fg">0</dd></div><div><dt>Longest chain</dt><dd id="fc">0</dd></div></dl>
+  <div id="slot"><div id="board" hidden>
+    <div class="tabs"><button id="tab-today" aria-pressed="true">Today</button><button id="tab-all" aria-pressed="false">All time</button></div>
+    <ol id="rows"></ol><div id="rank"></div><div id="note" role="status"></div>
+    <form id="sign" hidden><input id="name" aria-label="Your name" placeholder="Your name" minlength="2" maxlength="14" required autocomplete="nickname"><button type="button" id="dice" aria-label="Suggest another name"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 0 0-14.5-3.5L4 9M4 4v5h5M4 13a8 8 0 0 0 14.5 3.5L20 15M20 20v-5h-5"/></svg></button><button>Save</button></form>
+    <button id="rename" hidden>Change name</button>
+  </div></div>
+  <button id="again" class="go">Fly again</button>
+</div>
+<div id="lead" class="layer" style="justify-content:center;gap:20px;background:#3a0f3fe8;pointer-events:auto;z-index:2" hidden>
+  <div class="big" style="font-size:clamp(38px,11vw,64px);order:-1">Leaderboard</div>
+  <button id="back" class="go" style="order:1">Back</button>
+</div>
+<div id="paused" class="layer" style="justify-content:center;gap:20px;background:#3a0f3f73" hidden>
+  <div class="big" style="font-size:clamp(52px,14vw,96px)">Paused</div>
+  <label id="steer">Steering <output id="steer-v">100%</output><input id="steer-in" type="range" min="50" max="200" step="10" value="100"></label>
+  <button id="resume" class="go">Keep flying</button>
+</div>
+<div id="tools">
+  <button id="mute" aria-label="Sound on or off"><svg viewBox="0 0 24 24"><path d="M4 9.5v5h3.5L12 19V5L7.5 9.5z"/><path id="waves" d="M15.5 9a4 4 0 0 1 0 6M18 6.5a8 8 0 0 1 0 11"/></svg></button>
+  <button id="pause" aria-label="Pause" hidden><svg viewBox="0 0 24 24"><path d="M8.5 6v12M15.5 6v12"/></svg></button>
+</div>
+<div id="fail" hidden></div>
+<script src="longtail-wasm.js"></script>
+<script src="shaders.js"></script>
+<script src="board.js"></script>
+<script src="host.js"></script>
+</body>
+</html>

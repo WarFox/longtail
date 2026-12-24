@@ -1,0 +1,9 @@
+.toolchain/
+.blood/
+.wrangler/
+node_modules/
+longtail.wasm
+web/longtail-wasm.js
+wrangler.deploy.jsonc
+playwright-report/
+test-results/
