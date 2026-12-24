@@ -117,13 +117,14 @@ test('a finished flight reaches the leaderboard', async ({ page }) => {
 });
 
 test('the server refuses forged, impossible and rude entries', async ({ request }) => {
-  const player = randomUUID(), entry = { player, name: 'Tester', score: 900, gems: 3, chain: 3 };
+  const player = randomUUID(), entry = { season: 2, player, name: 'Tester', score: 900, gems: 3, chain: 3 };
   const status = async over => (await post(request, 'score', { ...entry, ...over })).status();
   const { run } = await (await post(request, 'run', {})).json();
   expect(await status({ run, score: 999999 })).toBe(403);
   expect(await status({ run: `${Date.now() - 9e5}.x.${'a'.repeat(64)}` })).toBe(403);
   expect(await status({ run: signed(3 * 3600e3) })).toBe(403);
   expect(await status({ run: signed(60e3), name: 'sh1thead' })).toBe(400);
+  expect(await status({ run: signed(60e3), season: 1 })).toBe(409);
   expect((await request.post('/api/run', { headers: { origin: 'https://evil.example' } })).status()).toBe(403);
   const once = signed(60e3);
   expect(await status({ run: once, score: 5000 })).toBe(200);

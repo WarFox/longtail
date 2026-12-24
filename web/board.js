@@ -1,5 +1,7 @@
 // The leaderboard panel. It only appears where the Worker's API answers, so the game still runs
 // as plain static files anywhere else.
+// Raise with SEASON in server/worker.js when a change to the rules makes old scores unfair.
+export const SEASON = 2;
 export function createBoard() {
   const $ = id => document.getElementById(id);
   const mem = {}, store = { get(k) { try { return localStorage.getItem(k) ?? mem[k]; } catch { return mem[k]; } }, set(k, v) { mem[k] = v; try { localStorage.setItem(k, v); } catch {} } };
@@ -30,7 +32,7 @@ export function createBoard() {
   async function send() {
     const name = store.get('longtail-name');
     try {
-      if (flight) { say('Saving your score'); const f = flight; const id = await f.run; if (!id) throw Error("This flight couldn't be ranked. The next one can."); data = await call('score', { run: id, player, name, ...f.st }); if (flight === f) flight = null; }
+      if (flight) { say('Saving your score'); const f = flight; const id = await f.run; if (!id) throw Error("This flight couldn't be ranked. The next one can."); data = await call('score', { run: id, player, name, season: SEASON, ...f.st }); if (flight === f) flight = null; }
       else data = await call('name', { player, name });
       say(''); asking(false); draw();
     } catch (e) { say(e.name === 'TimeoutError' || e instanceof TypeError ? "Couldn't reach the leaderboard. Try again." : e.message); asking(true); }

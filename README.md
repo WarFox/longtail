@@ -54,6 +54,12 @@ Migrations run before the new Worker goes live, so keep each one compatible with
 
 For your own domain, uncomment `routes` in `wrangler.jsonc`. The token then also needs Workers Routes: edit and DNS: edit on that zone.
 
+## Difficulty
+
+`npm run balance` flies four kinds of player, from a child to an ace, over 15 courses and prints how long each lasts. They see gems and thorns as they are drawn, react late and aim badly. The numbers to turn are at the top of `src/game.blood` and in `cruise`, `heat`, `pace` and `gap`. `pace` matters most: going faster isn't harder by itself, because the gaps stretch with speed.
+
+If a change makes old scores unfair, raise `SEASON` in both `web/board.js` and `server/worker.js`. Boards and personal bests start again, and old runs stay in the database.
+
 ## Leaderboard
 
 The server signs each flight's start time, scores a flight once, and rejects scores earned faster than the game allows. That stops casual cheating, not a determined one. The database keeps a chosen name, scores, times and a hashed random browser id, and no IP addresses.
