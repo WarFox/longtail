@@ -28,7 +28,7 @@ vec3 light(vec3 col,vec3 n,vec3 p,float glow){
   return c+col*glow;
 }
 `;
-const SH = {
+export const SH = {
 sky: [`${HEAD}out vec3 d;void main(){vec2 p=vec2(gl_VertexID&1,gl_VertexID>>1)*4.-1.;d=U[17].xyz+p.x*U[15].xyz+p.y*U[16].xyz;gl_Position=vec4(p,1.,1.);}`,
 `${HEAD}in vec3 d;out vec4 o;uniform float lite;
 float fbm(vec2 p){return vnoise(p)*.55+vnoise(p*2.1+7.)*.28+vnoise(p*4.3+3.)*.17;}

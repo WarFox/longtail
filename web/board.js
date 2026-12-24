@@ -1,6 +1,6 @@
 // The leaderboard panel. It only appears where the Worker's API answers, so the game still runs
 // as plain static files anywhere else.
-const LongtailBoard = (() => {
+export function createBoard() {
   const $ = id => document.getElementById(id);
   const mem = {}, store = { get(k) { try { return localStorage.getItem(k) ?? mem[k]; } catch { return mem[k]; } }, set(k, v) { mem[k] = v; try { localStorage.setItem(k, v); } catch {} } };
   const call = async (path, body = {}) => {
@@ -54,4 +54,4 @@ const LongtailBoard = (() => {
       draw(); if (name) { asking(false); send(); } else asking(true);
     },
   };
-})();
+}

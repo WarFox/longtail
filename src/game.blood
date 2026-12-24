@@ -35,7 +35,7 @@ pub struct Ent { kind: u32, used: u32, x: f32, y: f32, z: f32, r: f32, phase: f3
 @derive(Copy)
 pub struct Part { x: f32, y: f32, z: f32, vx: f32, vy: f32, vz: f32, life: f32, max: f32, size: f32, hue: f32, fall: f32 }
 
-/// The whole game in one flat block. The host reads the first 24 slots for the HUD.
+/// The whole game in one flat block. Hosts never read it: they use `lt_state` and `lt_events`.
 @repr(C)
 pub struct Game {
     state: u32
@@ -599,6 +599,33 @@ pub fn lt_step(mut gs: [Game], k: [f32]) {
         dt: clampf(k[0], 0.0, 0.05), mode: k[1], ax: k[2], ay: k[3], dx: k[4], dy: k[5],
         kx: k[6], ky: k[7], surge: k[8], music: k[9], aspect: k[10], calm: k[11], auto: k[12],
     })
+}
+
+/// What a host may know, in the order `STATE` in web/engine.js names it. Returns how many.
+@export("lt_state")
+pub fn lt_state(gs: [Game], mut o: [f32]) -> u32 { state_of(gs[0], mut o) }
+fn state_of(g: Game, mut o: [f32]) -> u32 {
+    o[0] = g.state.to_f32()
+    o[1] = g.score
+    o[2] = g.dist
+    o[3] = g.tail
+    o[4] = g.meter
+    o[5] = g.surge
+    o[6] = g.combo.to_f32()
+    o[7] = g.best_combo.to_f32()
+    o[8] = g.gems.to_f32()
+    o[9] = floorf(g.biome)
+    o[10] = g.pats.to_f32()
+    o[11] = g.px
+    12
+}
+
+/// Copies this step's `(kind, value)` pairs out and returns how many there were.
+@export("lt_events")
+pub fn lt_events(gs: [Game], mut o: [f32]) -> u32 { events_of(gs[0], mut o) }
+fn events_of(g: Game, mut o: [f32]) -> u32 {
+    for i in 0..(g.evn * 2).to_u64() { o[i] = g.ev[i] }
+    g.evn
 }
 
 @export("lt_size")

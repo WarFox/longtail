@@ -53,7 +53,7 @@ test('the steering slider changes the controls and is remembered', async ({ page
   // How far the camera moves sideways for one second of the right arrow key.
   const reach = async v => {
     await page.tap('#pause'); await page.locator('#steer-in').fill(String(v)); await expect(page.locator('#steer-v')).toHaveText(v + '%'); await page.tap('#resume');
-    return page.evaluate(`(() => { longtail.start(); const at = () => longtail.x(); const a = at(); dispatchEvent(new KeyboardEvent('keydown', { code: 'ArrowRight' })); for (let i = 0; i < 9; i++) longtail.step(1 / 60); dispatchEvent(new KeyboardEvent('keyup', { code: 'ArrowRight' })); for (let i = 0; i < 60; i++) longtail.step(1 / 60); return at() - a; })()`);
+    return page.evaluate(`(() => { longtail.start(); const at = () => longtail.state().x; const a = at(); dispatchEvent(new KeyboardEvent('keydown', { code: 'ArrowRight' })); for (let i = 0; i < 9; i++) longtail.step(1 / 60); dispatchEvent(new KeyboardEvent('keyup', { code: 'ArrowRight' })); for (let i = 0; i < 60; i++) longtail.step(1 / 60); return at() - a; })()`);
   };
   await page.tap('#play');
   const slow = await reach(50), fast = await reach(150);

@@ -270,4 +270,7 @@ pub fn lt_meshes(mut o: [f32], mut first: [u32]) {
     first[MESHES] = (n / 8).to_u32()
 }
 
+@export("lt_mesh_count")
+pub fn lt_mesh_count() -> u32 { MESHES.to_u32() }
+
 pub fn root() {}
