@@ -27,6 +27,8 @@ jobs:
           path: .toolchain
           key: toolchain-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/toolchain.sh') }}
       - run: npm run toolchain
+      # The runner image has Clang; add the WebAssembly linker if it doesn't have that too.
+      - run: command -v wasm-ld || { sudo apt-get update -q && sudo apt-get install -y -q lld; }
       - run: npm run build
       - run: npm run check
       - run: npm test
