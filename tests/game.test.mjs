@@ -26,7 +26,7 @@ test('honest flights stay well inside the leaderboard limits', () => {
   }
 });
 test('a saved flight carries on with its totals and is playable', () => {
-  engine.resume(9, { score: 100214, dist: 7300, tail: .75, meter: .5, gems: 640, chain: 210 });
+  engine.resume(9, { score: 100214, dist: 7300, tail: .75, meter: .5, gems: 640, chain: 210, patterns: 80 });
   let s = engine.state(); assert.deepEqual([s.score, s.dist, s.tail, s.meter, s.gems, s.chain], [100214, 7300, .75, .5, 640, 210]);
   for (let i = 0; i < 3600; i++) { step(i); if (i % 30 === 0) drawable(); }
   s = engine.state(); assert.equal(s.mode, MODE.play); assert.ok(s.score > 110000 && s.dist > 9000);
@@ -45,4 +45,29 @@ test('every stem and effect makes sound and none is wildly loud', () => {
   const check = (name, b) => { let peak = 0; for (const x of b) { if (!Number.isFinite(x)) assert.fail(name); peak = Math.max(peak, Math.abs(x)); } assert.ok(peak > .1 && peak < 2.5, `${name} peak ${peak}`); };
   for (let i = 0; i < 7; i++) check(`stem ${i}`, engine.stem(i));
   for (let i = 0; i < engine.fxCount; i++) check(`effect ${i}`, engine.effect(i));
+});
+test('the daily course is identical for every player', () => {
+  // The hoops of the first 700 m, as metres down the river and across it.
+  const HOOP = 3, course = (seed, fly) => {
+    engine.reset(seed, { daily: true }); const found = new Set();
+    for (let i = 0; i < 2400 && engine.state().dist < 700; i++) {
+      engine.step({ dt: DT, music: i * DT * 1.37 + fly.offset, aspect: .46, ...fly.input });
+      const { instances } = engine.draw(), { dist } = engine.state(), n = engine.draw().counts[HOOP];
+      for (let k = 0; k < n; k++) { const at = (HOOP * engine.size.perMesh + k) * 12, z = instances[at + 2]; if (z < -40 && z > -150) found.add(`${Math.round(dist - z)}:${instances[at].toFixed(1)}`); }
+    }
+    return [...found].sort();
+  };
+  const ace = course(20811, { offset: 0, input: { auto: 1, surge: 1 } }), idle = course(20811, { offset: 3.3, input: { kx: .2 } });
+  assert.ok(ace.length > 4, String(ace.length));
+  // Rounding can put one hoop in two neighbouring metres, so compare every hoop with its nearest.
+  const same = (a, b) => a.every(h => { const [z, x] = h.split(':').map(Number); return b.some(o => { const [oz, ox] = o.split(':').map(Number); return Math.abs(z - oz) <= 1 && Math.abs(x - ox) <= .11; }); });
+  assert.ok(same(ace, idle) || same(idle, ace), `${ace}\n${idle}`);
+  assert.ok(!same(ace, course(20812, { offset: 0, input: { auto: 1 } })), 'another day is another course');
+});
+test('every world can be cleared, the dark and the rocks included', () => {
+  for (let world = 0; world < 5; world++) for (const seed of [21, 22, 23]) {
+    engine.resume(seed, { score: 1, dist: 4000 + world * 800, tail: 1, meter: 0, gems: 0, chain: 0, patterns: 40 });
+    let hits = 0, s; for (let i = 0; i < 1500; i++) { for (const e of engine.step({ dt: DT, music: i * DT, aspect: .46, auto: 1 })) hits += e.kind === 'hit' || e.kind === 'over'; if (i % 30 === 0) drawable(); }
+    s = engine.state(); assert.ok(hits <= 1 && s.mode === MODE.play, `world ${world} seed ${seed}: ${hits} hits`);
+  }
 });

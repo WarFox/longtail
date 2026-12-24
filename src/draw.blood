@@ -31,6 +31,15 @@ fn sunny(b: f32, slot: u64) -> f32 {
     mix(SUNS[a * 3 + slot], SUNS[((a + 1) % NBIOME) * 3 + slot], k)
 }
 
+/// 1 deep in Aurora Night, 0 elsewhere: how far the lights have gone out.
+fn darkness(g: Game) -> f32 {
+    if g.state == TITLE { return 0.0 }
+    let i = floorf(g.biome)
+    let k = smooth(0.78, 1.0, g.biome - i)
+    let a = i.to_u32() % 5
+    if a == AURORA { 1.0 - k } else { if (a + 1) % 5 == AURORA { k } else { 0.0 } }
+}
+
 fn put4(mut u: [f32], slot: u64, a: V3, w: f32) {
     u[slot * 4] = a.x
     u[slot * 4 + 1] = a.y
@@ -132,7 +141,7 @@ fn garden(g: Game, mut o: [f32], mut c: [u32]) {
             let zz = z + 3.0 * rnd2(id, kk + 2)
             let y = ground(x, zz)
             let big = rnd2(id, kk + 4)
-            let b = (g.dist + d * 0.5) / 620.0
+            let b = (g.dist + d * 0.5) / WORLD
             if g.state == TITLE { b = g.biome }
             let two = if rnd2(id, kk + 5) < 0.55 { 7 } else { 8 }
             let col = paint(b, two)
@@ -198,7 +207,7 @@ fn course(g: Game, mut o: [f32], mut c: [u32]) {
         if e.kind == E_NONE { continue }
         let zr = g.dist - e.z
         if zr < -178.0 { continue }
-        let x = ent_x(e, g.t)
+        let x = ent_x(e, e.z - g.dist)
         let inn = back_out((178.0 + zr) / 28.0)
         if e.kind == E_GEM {
             let h = e.z * 0.006
@@ -213,6 +222,15 @@ fn course(g: Game, mut o: [f32], mut c: [u32]) {
             // Once passed, thorns shrink away so they never hide the dragon.
             let pulse = (1.0 + 0.08 * g.beat) * (1.0 - smooth(0.8, 4.5, zr))
             inst(mut o, mut c, M_THORN, v3(x, e.y, zr), e.r * inn * pulse, g.t * 0.9 + e.phase * 6.0, g.t * 0.7, 0.0, 0.0, v3(1.0, 0.09, 0.16), 1.4)
+        }
+        if e.kind == E_ROCK {
+            let ahead = 0.0 - zr
+            let y = ent_y(e, ahead)
+            if y > -1.5 { inst(mut o, mut c, M_ROCK, v3(x, y, zr), e.r * inn, g.t * 1.7 + e.phase * 6.0, g.t * 2.3, 0.0, 0.0, v3(1.0, 0.33, 0.04), 1.9) }
+            if ahead > 0.0 && ahead < 95.0 {
+                let near = 1.0 - ahead / 95.0
+                inst(mut o, mut c, M_RING, v3(e.x, 0.16, zr), 0.3 + 0.3 * near + 0.05 * g.beat, 0.0, 1.5708, 0.0, 0.0, v3(1.0, 0.4, 0.05), 0.5 + 1.4 * near)
+            }
         }
         if e.kind == E_PILLAR {
             let rise = back_out((112.0 + zr) / 46.0) * (1.0 - smooth(0.8, 6.0, zr))
@@ -448,10 +466,15 @@ fn draw(g: Game, mut u: [f32], mut ib: [f32], mut c: [u32], mut skin: [f32], mut
     let b = g.biome
     let sun = v3(sunny(b, 0), sunny(b, 1), -1.0).norm()
     put4(mut u, 6, sun, sunny(b, 2))
-    put4(mut u, 7, paint(b, 0), g.flash * (1.0 - 0.7 * g.calm))
-    put4(mut u, 8, paint(b, 1), g.hurt)
-    put4(mut u, 9, paint(b, 2), g.beat)
-    for i in 0..3 { put4(mut u, 10 + i, paint(b, 3 + i), 0.0) }
+    let dark = darkness(g)
+    let sky = 1.0 - 0.84 * dark
+    put4(mut u, 7, paint(b, 0).scale(sky), g.flash * (1.0 - 0.7 * g.calm))
+    put4(mut u, 8, paint(b, 1).scale(sky), g.hurt)
+    put4(mut u, 9, paint(b, 2).scale(1.0 - 0.5 * dark), g.beat)
+    // The dragon is a lantern. Gems feed it, so a good line is also the way you see.
+    put4(mut u, 10, paint(b, 3), dark)
+    put4(mut u, 11, paint(b, 4), 24.0 + 40.0 * g.lamp)
+    put4(mut u, 12, paint(b, 5), 0.0)
     put4(mut u, 13, paint(b, 6), 0.0)
     put4(mut u, 14, paint(b, 9), 0.0)
     put4(mut u, 18, v3(g.px, g.py, 0.0), 3.0 + 11.0 * g.tail_vis)
