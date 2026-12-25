@@ -4,7 +4,7 @@ A 3D browser game written in [Blood](https://blood-lang.org). You fly a sky drag
 
 **[Play it in your browser](https://longtail.warfox.workers.dev)**
 
-<img src="docs/longtail.jpg" width="360" alt="A pink dragon in a Santa hat flies low over a blue river between flower-covered banks, with a coil of purple thorns ahead">
+<img src="docs/title.jpg" width="300" alt="The title screen: a red dragon in a Santa hat flies towards you over blue water, above buttons for Fly and Daily flight"> <img src="docs/flight.jpg" width="300" alt="In flight: seen from behind, the pink dragon weaves between purple thorns on a river lined with trees, with the score and Surge buttons on screen">
 
 Blood runs the rules, builds every 3D model and makes all the music and sound effects, in about 100 KB of WebAssembly. A thin layer of JavaScript puts it on the screen with WebGL and plays the sound.
 
