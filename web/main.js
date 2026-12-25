@@ -112,6 +112,7 @@ async function boot() {
   function dress(s) { season = s; engine.festive(s); sound.festive(s); $('tagline').textContent = wish() || TAGLINE; $('tagline').className = s ? 'big' : ''; }
   $('logo').onclick = () => { if (++taps % 5 === 0) { dress((season + 1) % 3); sound.wake(); sound.play('ready', .8); } };
 
+  $('made').onclick = () => document.activeElement?.blur?.();
   $('play').onclick = () => start(saved);
   $('fresh').onclick = () => start(); $('daily').onclick = () => start(null, true);
   $('again').onclick = () => start(null, day !== null);
@@ -122,7 +123,7 @@ async function boot() {
     if (e.repeat || (e.target.tagName === 'INPUT' && !(e.target.type === 'range' && e.code === 'Escape'))) return;
     if (e.code === 'Space' || e.code === 'Enter') {
       if (screen === 'play') { if (!paused) { controls.surge(); e.preventDefault(); } }
-      else if (document.activeElement?.tagName !== 'BUTTON') { e.preventDefault(); start(screen === 'title' ? saved : null, screen === 'over' && day !== null); }
+      else if (!document.activeElement?.matches('button, a')) { e.preventDefault(); start(screen === 'title' ? saved : null, screen === 'over' && day !== null); }
     }
     if (e.code === 'Escape' || e.code === 'KeyP') pause(!paused);
     if (e.code === 'KeyM') setMute(!sound.muted());
@@ -183,7 +184,7 @@ async function boot() {
   // For the browser tests: `manual` stops the clock so they can step it themselves.
   const dev = window.longtail = { manual: false, step, start, state: engine.state, render: renderer.render, level: renderer.level, govern: renderer.govern, card: renderer.card };
 
-  $('made').textContent = `Written in Blood, ${Math.round(bytes.length / 1024)} KB of WebAssembly`;
+  $('weight').textContent = `, ${Math.round(bytes.length / 1024)} KB of WebAssembly`;
   show('slow', renderer.software); setMute(sound.muted()); setSteer(load('steer', 100));
   dress(seasonOf(new Date()));
   offer(load('flight'));
