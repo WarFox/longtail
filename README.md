@@ -2,6 +2,14 @@
 
 A 3D browser game written in [Blood](https://blood-lang.org). You fly a sky dragon down a river, collect gems in time with the music to grow its tail, and dodge thorns.
 
+**[Play it in your browser](https://longtail.warfox.workers.dev)**
+
+<img src="docs/title.jpg" width="300" alt="The title screen: a red dragon in a Santa hat flies towards you over blue water, above buttons for Fly and Daily flight"> <img src="docs/flight.jpg" width="300" alt="In flight: seen from behind, the pink dragon weaves between purple thorns on a river lined with trees, with the score and Surge buttons on screen">
+
+Blood runs the rules, builds every 3D model and makes all the music and sound effects, in about 100 KB of WebAssembly. A thin layer of JavaScript puts it on the screen with WebGL and plays the sound.
+
+## How it's built
+
 | File | What it does |
 |---|---|
 | `src/math.blood` | Sine, exp2, vectors, noise, land height |
@@ -73,3 +81,17 @@ Remove a player's scores:
 ```sh
 npx wrangler d1 execute longtail --remote --command "DELETE FROM runs WHERE name = 'Name here'"
 ```
+
+## Contributing
+
+Bug reports and ideas are welcome: please open an issue. I'm not taking code contributions for now, so please don't send pull requests. Keeping one owner lets me release Longtail in places the AGPL doesn't fit, such as app stores.
+
+## Licence
+
+Copyright © 2026 Deepu Mohan Puthrote.
+
+The code is under the [GNU Affero General Public License, version 3 only](LICENSE). You can use, change and share it, including commercially. If you share a changed version, or let people play one online, you must offer them its source under the same licence.
+
+The licence doesn't cover the Longtail name or logo. If you publish your own version, please give it a different name and don't suggest it's the official game.
+
+If you'd like to use the code under other terms, open an issue.

@@ -33,6 +33,19 @@ test('the game draws, plays sound, recovers from an interruption and mutes', asy
   expect(errors).toEqual([]);
 });
 
+test('the credit opens the Blood site and leaves the game on its title', async ({ page, context }) => {
+  await context.route('https://blood-lang.org/**', r => r.fulfill({ body: 'Blood' }));
+  const errors = await open(page);
+  await expect(page.locator('#made')).toHaveText(/^Written in Blood, \d+ KB of WebAssembly$/);
+  const [site] = await Promise.all([page.waitForEvent('popup'), page.tap('#made a')]);
+  await expect(site).toHaveURL('https://blood-lang.org/'); await site.close();
+  await expect(page.locator('#title')).toBeVisible();
+  // By keyboard too: Enter follows the link and doesn't start a flight.
+  await page.focus('#made a'); await Promise.all([page.waitForEvent('popup'), page.keyboard.press('Enter')]);
+  await expect(page.locator('#title')).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
 test('either thumb can surge', async ({ page }) => {
   const errors = await open(page);
   await page.tap('#play');
