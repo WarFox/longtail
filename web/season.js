@@ -3,12 +3,12 @@ const MINUTE = 60e3, HOUR = 60 * MINUTE, DAY = 24 * HOUR, NOTICE = 14 * DAY;
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 export const timeLeft = ms => ms >= 2 * DAY ? plural(Math.floor(ms / DAY), 'day') : ms >= 2 * HOUR ? plural(Math.floor(ms / HOUR), 'hour') : plural(Math.max(1, Math.floor(ms / MINUTE)), 'minute');
 
-/** The line for the title, or '' when there is nothing to announce. `ends` is a time or null. */
-export function seasonLine({ season, ends, rows }, now) {
-  if (!ends || ends - now > NOTICE) return '';
+/** The news for the title as [headline, detail], or null when there is none. `ends` is a time or null. */
+export function seasonNews({ season, ends, rows }, now) {
+  if (!ends || ends - now > NOTICE) return null;
   const first = rows[0], score = first?.score.toLocaleString('en-GB');
-  if (now >= ends) return `Season ${season} is over. ${first ? `${first.me ? 'You' : first.name} won with ${score}! ` : ''}Season ${season + 1} starts soon.`;
-  return `Season ${season} ends in ${timeLeft(ends - now)}. ${first ? first.me ? `You lead with ${score}.` : `${first.name} leads with ${score}. Can you take the crown?` : 'The crown is still free.'}`;
+  if (now >= ends) return [first ? `${first.me ? 'You' : first.name} won Season ${season}!` : `Season ${season} is over`, `${first ? `${score}. ` : ''}Season ${season + 1} starts soon`];
+  return [`Season ${season} ends in ${timeLeft(ends - now)}`, first ? `${first.me ? 'You lead' : `${first.name} leads`}, ${score}` : 'The crown is still free'];
 }
 /** The exact end, in the reader's own time, for the board. */
 export function seasonEnds({ season, ends }, now, zone) {

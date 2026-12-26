@@ -39,7 +39,12 @@ async function boot() {
   const renderer = createRenderer(canvas, engine, calm), sound = createSound(engine, load('muted', 0) === 1);
   const controls = createControls(canvas, surges, 1), quests = createQuests({ load, save });
   const dare = readChallenge(location.search, today());
-  const board = createBoard({ load, save, onNews: tellNews, onSeason: line => { $('season').textContent = line; }, onLast: honour });
+  const board = createBoard({ load, save, onNews: who => { taker = who; showNews(); }, onSeason: news => { seasonal = news; showNews(); }, onLast: honour });
+  // One piece of news at a time, in a slim strip under the logo, so the dragon's face stays clear.
+  function tell(news) {
+    $('news').replaceChildren(...(news ? [Object.assign(document.createElement('b'), { textContent: news[0] }), Object.assign(document.createElement('span'), { textContent: news[1] })] : []));
+  }
+  $('news').onclick = () => { if (!$('leaders').hidden) $('leaders').click(); };
   engine.reset(7, { mode: MODE.title });
 
   let screen = 'title', paused = false, ready = false, lockedUntil = 0, clock = 0;
@@ -66,9 +71,11 @@ async function boot() {
   }
 
   // ── rivals ──
-  function tellNews(who) {
-    $('news').textContent = who ? `${who.name} took your number ${who.place} spot with ${who.score.toLocaleString()}. Win it back?`
-      : dare ? `${dare.name} dares you to beat ${dare.score.toLocaleString()}${dare.day === null ? '' : " on today's daily flight"}` : '';
+  // The most personal news wins: someone took your place, then a challenge, then the season.
+  let taker = null, seasonal = null;
+  function showNews() {
+    tell(taker ? [`${taker.name} took your number ${taker.place} spot`, `${taker.score.toLocaleString()}. Win it back?`]
+      : dare ? [`${dare.name} dares you to beat ${dare.score.toLocaleString()}`, dare.day === null ? 'Tap Fly to try' : "On today's daily flight"] : seasonal);
   }
   function race(score) {
     const who = chase.passed(score), next = chase.next();
@@ -290,7 +297,7 @@ async function boot() {
 
   $('weight').textContent = `, ${Math.round(bytes.length / 1024)} KB of WebAssembly`;
   show('slow', renderer.software); setMute(sound.muted()); setSteer(load('steer', 100));
-  dress(seasonOf(new Date())); tellNews(null);
+  dress(seasonOf(new Date())); showNews();
   offer(load('flight'));
   const hot = window.claude?.hot;
   hot?.snapshot?.(() => ({ flight: saved })); hot?.ready ? hot.ready(d => offer(d?.flight)) : offer(hot?.data?.flight);

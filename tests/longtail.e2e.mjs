@@ -182,7 +182,8 @@ test('the title says who took your place, and the board names last season\'s cha
   await page.addInitScript("localStorage.setItem('longtail-seen', '{\"season\":3,\"rank\":1}')");
   await boards(page, [row('Juniper', 90000, 300), row('Otto', 70000, 200, true), row('Pearl', 70000, 90)], 2);
   const errors = await open(page);
-  await expect(page.locator('#news')).toHaveText('Juniper took your number 1 spot with 90,000. Win it back?');
+  await expect(page.locator('#news')).toHaveText('Juniper took your number 1 spot90,000. Win it back?');
+  await page.setViewportSize({ width: 395, height: 648 }); await page.addStyleTag({ content: '#slow{display:none!important}' }); await page.evaluate('longtail.step(1 / 60); longtail.render()');
   await page.screenshot({ path: 'test-results/news.png' });
   await page.tap('#leaders'); await expect(page.locator('#champion')).toHaveText('Season 1 champion: Juniper, 345,678');
   await expect(page.locator('#rows li').nth(1)).toContainText('70,000, chain 200');
@@ -194,7 +195,7 @@ test('the title says who took your place, and the board names last season\'s cha
 test('a challenge link sets the score to chase, and passing it is announced', async ({ page }) => {
   await boards(page, [], null);
   const errors = await open(page, '/?beat=Otto&score=400');
-  await expect(page.locator('#news')).toHaveText('Otto dares you to beat 400');
+  await expect(page.locator('#news')).toHaveText('Otto dares you to beat 400Tap Fly to try');
   await page.tap('#play'); await page.evaluate('longtail.step(1 / 60, 1)'); await expect(page.locator('#rival')).toContainText('Otto, ');
   await page.evaluate('for (let i = 0; i < 6000 && longtail.step(1 / 60, 1).score < 401; i++);'); await page.evaluate('longtail.step(1 / 60, 1)');
   await expect(page.locator('#toast')).toContainText('You passed Otto!'); await expect(page.locator('#rival')).toHaveText("You're in the lead");
@@ -217,12 +218,19 @@ test('missions unlock a dragon that can be chosen and is remembered', async ({ p
   expect(errors).toEqual([]);
 });
 
-test('the title counts down to the end of the season', async ({ page }) => {
-  await page.route('**/api/board', r => r.fulfill({ json: { daily: { rows: [], rank: null }, endless: { rows: [{ name: 'Juniper', score: 345678, me: false }], rank: null }, season: 2, ends: Date.now() + 5.5 * 864e5 } }));
+test('the title counts down to the end of the season and keeps the dragon\'s face clear', async ({ page }) => {
+  await page.route('**/api/board', r => r.fulfill({ json: { daily: { rows: [], rank: null }, endless: { rows: [{ name: 'Fourteen Chars', score: 345678, me: false }], rank: null }, season: 1, ends: Date.now() + 5.5 * 864e5 } }));
+  // An iPhone in Safari, with its bars showing.
+  await page.setViewportSize({ width: 395, height: 648 });
   const errors = await open(page);
-  await expect(page.locator('#season')).toHaveText('Season 2 ends in 5 days. Juniper leads with 345,678. Can you take the crown?');
-  await page.screenshot({ path: 'test-results/season.png' });
-  await page.tap('#leaders'); await expect(page.locator('#ends')).toContainText('your time'); await page.screenshot({ path: 'test-results/ends.png' });
+  await expect(page.locator('#news b')).toHaveText('Season 1 ends in 5 days'); await expect(page.locator('#news span')).toHaveText('Fourteen Chars leads, 345,678');
+  await expect(page.locator('#tagline')).toBeHidden();
+  // This browser has no graphics card, so it shows a note that phones don't.
+  await page.addStyleTag({ content: '#slow{display:none!important}' });
+  await page.evaluate('longtail.step(1 / 60); longtail.render()'); await page.screenshot({ path: 'test-results/season.png' });
+  const box = id => page.locator(id).boundingBox(), news = await box('#news'), play = await box('#play');
+  expect(play.y - news.y - news.height).toBeGreaterThan(140);
+  await page.tap('#news'); await expect(page.locator('#ends')).toContainText('your time'); await page.screenshot({ path: 'test-results/ends.png' });
   expect(errors).toEqual([]);
 });
 
