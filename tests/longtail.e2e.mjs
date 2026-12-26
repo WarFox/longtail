@@ -161,3 +161,27 @@ test('the server refuses forged, impossible and rude entries', async ({ request 
   const { daily, endless } = await (await post(request, 'score', { ...entry, player: other, run: signed(1e3), score: 1400, day })).json();
   expect(daily.rank).toBeGreaterThan(0); expect(endless.rank).toBe(null); expect(endless.rows.some(r => r.me)).toBe(false);
 });
+
+test('the title counts down to the end of the season', async ({ page }) => {
+  await page.route('**/api/board', r => r.fulfill({ json: { daily: { rows: [], rank: null }, endless: { rows: [{ name: 'Juniper', score: 345678, me: false }], rank: null }, season: 2, ends: Date.now() + 5.5 * 864e5 } }));
+  const errors = await open(page);
+  await expect(page.locator('#season')).toHaveText('Season 2 ends in 5 days. Juniper leads with 345,678. Can you take the crown?');
+  await page.screenshot({ path: 'test-results/season.png' });
+  await page.tap('#leaders'); await expect(page.locator('#ends')).toContainText('your time'); await page.screenshot({ path: 'test-results/ends.png' });
+  expect(errors).toEqual([]);
+});
+
+test('a flight that takes off after the season ends is not ranked', async ({ request }) => {
+  const after = Date.parse('2027-01-01T00:00:00Z') + 1000, r = await post(request, 'score', { season: 2, player: randomUUID(), name: 'Late', score: 5, gems: 0, chain: 0, run: signed(Date.now() - after) });
+  expect(r.status()).toBe(409); expect((await r.json()).error).toContain('is over');
+});
+
+test('without 3D graphics the page still shows the game, and shared links have a picture', async ({ page, request }) => {
+  await page.addInitScript("HTMLCanvasElement.prototype.getContext = () => null");
+  await page.route(/fonts\.(googleapis|gstatic)\.com/, r => r.abort());
+  const picture = page.waitForResponse('**/preview.jpg'); await page.goto('/', { waitUntil: 'domcontentloaded' });
+  await expect(page.locator('#fail')).toContainText('Longtail is a 3D game'); expect((await picture).ok()).toBe(true);
+  await page.screenshot({ path: 'test-results/no3d.png' });
+  const image = new URL(await page.locator('meta[property="og:image"]').getAttribute('content')), r = await request.get(image.pathname);
+  expect(r.headers()['content-type']).toBe('image/jpeg');
+});

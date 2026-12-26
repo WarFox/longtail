@@ -8,7 +8,7 @@ import { createBoard, SEASON } from './board.js';
 import { load, save } from './store.js';
 
 const $ = id => document.getElementById(id);
-const fail = m => { $('fail').textContent = m; $('fail').hidden = false; };
+const fail = m => { $('fail').replaceChildren(Object.assign(document.createElement('span'), { textContent: m })); $('fail').hidden = false; };
 const show = (id, on) => { $(id).hidden = !on; };
 const WORLDS = [['Tulip Coast'], ['Mango Lagoon'], ['Candy Dusk'], ['Ember Hills', 'Rings show where rocks land'], ['Aurora Night', 'Gems light your way']];
 const today = () => Math.floor(Date.now() / 864e5);
@@ -29,7 +29,7 @@ async function boot() {
   const calm = matchMedia('(prefers-reduced-motion: reduce)').matches ? 1 : 0;
   const canvas = $('c'), surges = [...document.querySelectorAll('.surge')];
   const renderer = createRenderer(canvas, engine, calm), sound = createSound(engine, load('muted', 0) === 1);
-  const controls = createControls(canvas, surges, 1), board = createBoard();
+  const controls = createControls(canvas, surges, 1), board = createBoard({ onSeason: line => { $('season').textContent = line; } });
   engine.reset(7, { mode: MODE.title });
 
   let screen = 'title', paused = false, ready = false, lockedUntil = 0, clock = 0;
@@ -194,4 +194,4 @@ async function boot() {
   try { await sound.prepare(p => { $('play').textContent = `Tuning up ${Math.round(p * 100)}%`; }); } catch (e) { console.warn('sound is off:', e); }
   ready = true; showPlay();
 }
-boot().catch(e => { console.error(e); fail('Longtail could not start: ' + e.message); });
+boot().catch(e => { console.error(e); fail(e.friendly || 'Longtail could not start: ' + e.message); });

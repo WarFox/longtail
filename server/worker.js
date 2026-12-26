@@ -4,7 +4,9 @@
 //                    `day` is set for a daily flight: days since 1970, UTC
 //   POST /api/name   { player, name }    -> board
 //   POST /api/board  { player }          -> board
-// board = { daily: { rows, rank }, endless: { rows, rank } }, row = { name, score, me }
+// board = { daily: { rows, rank }, endless: { rows, rank }, season, ends }, row = { name, score, me }
+// `ends` is when the season closes (SEASON_ENDS in wrangler.jsonc), or null. A flight counts if it
+// took off before then.
 const json = (data, status = 200) => Response.json(data, { status, headers: { 'cache-control': 'no-store' } });
 const bad = (error, status = 400) => json({ error }, status);
 const enc = new TextEncoder();
@@ -26,6 +28,7 @@ function cleanName(n) {
   const flat = n.toLowerCase().replace(/[013457]/g, c => 'oieast'['013457'.indexOf(c)]).replace(/[^a-z]/g, '');
   return n.length >= 2 && n.length <= 14 && !BLOCKED.test(flat) ? n : null;
 }
+const endOf = env => Date.parse(env.SEASON_ENDS || '') || null;
 const whole = (n, max) => Number.isInteger(n) && n >= 0 && n <= max;
 
 const DAY = 864e5, dayOf = t => Math.floor(t / DAY);
@@ -37,7 +40,7 @@ async function board(env, player) {
   const place = day => env.DB.prepare('WITH mine AS (SELECT MAX(score) AS best FROM runs WHERE player = ?1 AND daily IS ?2 AND season = ?3) SELECT best, (SELECT 1 + COUNT(DISTINCT player) FROM runs WHERE daily IS ?2 AND season = ?3 AND score > best) AS rank FROM mine').bind(me, day, SEASON);
   const [a, b, c, d] = (await env.DB.batch([top(today), place(today), top(null), place(null)])).map(r => r.results);
   const one = (rows, [p]) => ({ rows: rows.map(x => ({ name: x.name, score: x.score, me: x.player === player })), rank: p.best === null ? null : p.rank });
-  return { daily: one(a, b), endless: one(c, d) };
+  return { daily: one(a, b), endless: one(c, d), season: SEASON, ends: endOf(env) };
 }
 
 async function api(req, env, path) {
@@ -64,6 +67,7 @@ async function api(req, env, path) {
   if (ms > MAX_AGE) return bad('that flight is too old', 403);
   if (!whole(b.score, 1e8) || !whole(b.gems, 1e6) || !whole(b.chain, 1e6)) return bad('bad score');
   if (b.season !== SEASON) return bad('The game has been updated. Reload the page to rank your flights.', 409);
+  if (endOf(env) && t >= endOf(env)) return bad(`Season ${SEASON} is over, so this flight isn't ranked. The next season starts soon.`, 409);
   const day = b.day ?? null;
   if (day !== null && day !== dayOf(+t)) return bad("That daily flight is over. Today's is a new course.", 409);
   // No flight can earn faster than this. `npm run balance` prints the best rate the test players reach.

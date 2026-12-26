@@ -6,7 +6,7 @@ const PLANTS = [0, 1, 9];
 
 export function createRenderer(canvas, engine, calm) {
   const gl = canvas.getContext('webgl2', { antialias: false, alpha: false, powerPreference: 'high-performance' });
-  if (!gl) throw Error('this browser has WebGL 2 switched off');
+  if (!gl) throw Object.assign(Error('no WebGL 2'), { friendly: 'Longtail is a 3D game, and this browser has 3D graphics (WebGL 2) switched off. Turn it on, or open the game in another browser.' });
   const MESH = engine.meshCount, CAP = engine.size.perMesh, first = engine.modelStarts, cv = canvas;
 
   const prog = {};

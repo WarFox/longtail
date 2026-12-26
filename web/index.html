@@ -3,6 +3,14 @@
 <head>
 <meta charset="utf-8">
 <title>Longtail</title>
+<meta name="description" content="Fly a sky dragon in your browser. Collect gems, dodge thorns and smash serpents. Free, with nothing to install.">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Longtail">
+<meta property="og:description" content="Fly a sky dragon in your browser. Collect gems, dodge thorns and smash serpents. Free, with nothing to install.">
+<meta property="og:image" content="https://longtail.warfox.workers.dev/preview.jpg">
+<meta property="og:image:width" content="1200"><meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="A red dragon with orange wings flies over a purple river, past a hillside of flowers">
+<meta name="twitter:card" content="summary_large_image">
 <meta name="claude:search" content="Longtail is a colourful 3D browser game, an endless flyer in the family of runners and rail shooters. You steer a glowing sky dragon low over a mirror-still river while flowers burst open on both banks, collecting gems in time with the music to grow its tail, threading hoops and dodging thorns. A full meter triggers a surge that smashes everything. Drag, mouse or arrow keys.">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Cpath d=%27M16 2 28 12 16 30 4 12z%27 fill=%27%23ff2f6b%27/%3E%3Cpath d=%27M4 12h24L16 2z%27 fill=%27%23ffd02e%27/%3E%3C/svg%3E">
@@ -62,7 +70,8 @@ button:focus-visible,a:focus-visible{outline:3px solid var(--cream);outline-offs
 #rows li{display:grid;grid-template-columns:26px minmax(0,1fr) auto;gap:8px;padding:5px 8px;border-radius:10px;font-variant-numeric:tabular-nums}
 #rows li span:nth-child(2){overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #rows li.me{background:var(--sun);color:var(--ink)}#rows li.none{display:block}
-#rank,#note{font-size:14px;padding:4px 8px 0}#rank:empty,#note:empty{display:none}
+#rank,#note,#ends{font-size:14px;padding:4px 8px 0}#rank:empty,#note:empty,#ends:empty{display:none}#ends{color:var(--sun)}
+.news{max-width:24em;text-wrap:balance;background:var(--ink);border-radius:18px;padding:10px 18px;text-shadow:none}.news:empty{display:none}
 #sign{display:flex;gap:8px;margin-top:10px}
 #sign input{flex:1;min-width:0;height:48px;border:0;border-radius:14px;padding:0 14px;font:700 16px Figtree,system-ui,sans-serif;background:var(--cream);color:var(--ink);user-select:text;-webkit-user-select:text}
 #sign #dice{flex:none;width:48px;padding:0;display:grid;place-items:center;background:var(--rose);color:var(--cream)}
@@ -77,7 +86,8 @@ button:focus-visible,a:focus-visible{outline:3px solid var(--cream);outline-offs
 #steer input::-webkit-slider-thumb{-webkit-appearance:none;width:34px;height:34px;margin-top:-12px;border-radius:50%;background:var(--sun);border:4px solid var(--cream)}
 #steer input::-moz-range-thumb{width:26px;height:26px;border-radius:50%;background:var(--sun);border:4px solid var(--cream)}
 #steer input:focus-visible{outline:3px solid var(--cream);border-radius:14px}
-#fail{position:fixed;inset:0;display:grid;place-items:center;padding:30px;background:var(--ink);text-align:center;z-index:9}
+#fail{position:fixed;inset:0;display:grid;place-items:end center;padding:30px 20px calc(30px + var(--b));background:var(--ink) url(preview.jpg) 72%/cover;z-index:9}
+#fail span{max-width:30em;text-wrap:balance;text-align:center;padding:12px 20px;border-radius:18px;background:var(--ink)}
 @media (prefers-reduced-motion:reduce){.surge.ready,#pop.on{animation-duration:3s}.surge.ready{animation:none}}
 </style>
 </head>
@@ -93,6 +103,7 @@ button:focus-visible,a:focus-visible{outline:3px solid var(--cream);outline-offs
   <h1 class="big" id="logo">Longtail</h1>
   <div class="foot">
     <p id="tagline">Grow your tail. Wake the flowers. Mind the thorns.</p>
+    <div id="season" class="news" role="status"></div>
     <button id="play" class="go" disabled>Tuning up</button>
     <button id="fresh" hidden>Start a new flight</button>
     <button id="daily" class="go alt" hidden>Daily flight<small id="daily-note"></small></button>
@@ -108,7 +119,7 @@ button:focus-visible,a:focus-visible{outline:3px solid var(--cream);outline-offs
   <dl><div><dt>Best</dt><dd id="fb">0</dd></div><div><dt>Gems</dt><dd id="fg">0</dd></div><div><dt>Longest chain</dt><dd id="fc">0</dd></div></dl>
   <div id="slot"><div id="board" hidden>
     <div class="tabs"><button id="tab-daily" aria-pressed="false">Daily flight</button><button id="tab-endless" aria-pressed="true">All time</button></div>
-    <ol id="rows"></ol><div id="rank"></div><div id="note" role="status"></div>
+    <ol id="rows"></ol><div id="rank"></div><div id="ends"></div><div id="note" role="status"></div>
     <form id="sign" hidden><input id="name" aria-label="Your name" placeholder="Your name" minlength="2" maxlength="14" required autocomplete="nickname"><button type="button" id="dice" aria-label="Suggest another name"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 0 0-14.5-3.5L4 9M4 4v5h5M4 13a8 8 0 0 0 14.5 3.5L20 15M20 20v-5h-5"/></svg></button><button>Save</button></form>
     <button id="rename" hidden>Change name</button>
   </div></div>
