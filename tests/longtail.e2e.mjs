@@ -173,7 +173,8 @@ test('the title counts down to the end of the season', async ({ page }) => {
 
 test('a flight that takes off after the season ends is not ranked', async ({ request }) => {
   const after = Date.parse('2027-01-01T00:00:00Z') + 1000, r = await post(request, 'score', { season: 2, player: randomUUID(), name: 'Late', score: 5, gems: 0, chain: 0, run: signed(Date.now() - after) });
-  expect(r.status()).toBe(409); expect((await r.json()).error).toContain('is over');
+  expect(r.status()).toBe(409); expect((await r.json()).error).toContain('Season 1 is over');
+  expect((await (await post(request, 'board', {})).json()).season).toBe(1);
 });
 
 test('without 3D graphics the page still shows the game, and shared links have a picture', async ({ page, request }) => {

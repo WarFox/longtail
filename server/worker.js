@@ -13,6 +13,8 @@ const enc = new TextEncoder();
 const hex = b => [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join('');
 // Raise with SEASON in web/board.js when a change to the rules makes old scores unfair.
 const SEASON = 2;
+// What players see. SEASON 1 was the game's first hour, before anyone was told about seasons.
+const SHOWN = SEASON - 1;
 const TOP = 10, MAX_AGE = 2 * 3600e3;
 const BLOCKED = /fuck|shit|cunt|nigg|fagg|rape|hitler|nazi|bitch|whore|slut/;
 
@@ -40,7 +42,7 @@ async function board(env, player) {
   const place = day => env.DB.prepare('WITH mine AS (SELECT MAX(score) AS best FROM runs WHERE player = ?1 AND daily IS ?2 AND season = ?3) SELECT best, (SELECT 1 + COUNT(DISTINCT player) FROM runs WHERE daily IS ?2 AND season = ?3 AND score > best) AS rank FROM mine').bind(me, day, SEASON);
   const [a, b, c, d] = (await env.DB.batch([top(today), place(today), top(null), place(null)])).map(r => r.results);
   const one = (rows, [p]) => ({ rows: rows.map(x => ({ name: x.name, score: x.score, me: x.player === player })), rank: p.best === null ? null : p.rank });
-  return { daily: one(a, b), endless: one(c, d), season: SEASON, ends: endOf(env) };
+  return { daily: one(a, b), endless: one(c, d), season: SHOWN, ends: endOf(env) };
 }
 
 async function api(req, env, path) {
@@ -67,7 +69,7 @@ async function api(req, env, path) {
   if (ms > MAX_AGE) return bad('that flight is too old', 403);
   if (!whole(b.score, 1e8) || !whole(b.gems, 1e6) || !whole(b.chain, 1e6)) return bad('bad score');
   if (b.season !== SEASON) return bad('The game has been updated. Reload the page to rank your flights.', 409);
-  if (endOf(env) && t >= endOf(env)) return bad(`Season ${SEASON} is over, so this flight isn't ranked. The next season starts soon.`, 409);
+  if (endOf(env) && t >= endOf(env)) return bad(`Season ${SHOWN} is over, so this flight isn't ranked. The next season starts soon.`, 409);
   const day = b.day ?? null;
   if (day !== null && day !== dayOf(+t)) return bad("That daily flight is over. Today's is a new course.", 409);
   // No flight can earn faster than this. `npm run balance` prints the best rate the test players reach.

@@ -72,7 +72,7 @@ From 18 December the game dresses for Christmas, and from 31 December to 3 Janua
 
 To end a season, set `SEASON_ENDS` in `wrangler.jsonc`. The title counts down to it for the last two weeks, and flights that take off later aren't ranked.
 
-If a change makes old scores unfair, raise `SEASON` in both `web/board.js` and `server/worker.js`. Boards and personal bests start again, and old runs stay in the database.
+The number players see is one less than `SEASON`, because the first was the game's opening hour. If a change makes old scores unfair, raise `SEASON` in both `web/board.js` and `server/worker.js`. Boards and personal bests start again, and old runs stay in the database.
 
 ## Leaderboard
 
