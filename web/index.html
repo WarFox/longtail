@@ -41,6 +41,14 @@ button:focus-visible,a:focus-visible{outline:3px solid var(--cream);outline-offs
 #hud .top{width:100%;display:flex;justify-content:space-between;align-items:flex-start;padding-right:104px}
 #score{font-size:clamp(40px,9vw,64px)}
 #mult{font-size:26px;color:var(--sun);transform-origin:0 50%;text-align:left;min-height:28px}
+#rival{width:max-content;max-width:62vw;margin-top:6px;padding:4px 12px 5px;border-radius:99px;background:var(--ink);font-size:14px;font-variant-numeric:tabular-nums;text-shadow:none}#rival:empty{display:none}
+#toast{position:fixed;left:50%;bottom:calc(136px + var(--b));translate:-50% 0;width:max-content;max-width:min(86vw,360px);padding:9px 18px 10px;border-radius:18px;background:var(--ink);font-size:15px;text-wrap:balance;text-shadow:none;opacity:0}
+#toast b{display:block;color:var(--sun)}
+#toast.on{animation:toast 2.6s both}
+@keyframes toast{0%{opacity:0;transform:translateY(16px)}8%,88%{opacity:1;transform:none}100%{opacity:0}}
+#powers{display:flex;flex-direction:column;gap:5px;margin-top:8px}
+#powers div{position:relative;overflow:hidden;width:118px;padding:4px 12px 5px;border-radius:99px;background:var(--ink);font-size:14px;text-shadow:none}
+#powers i{position:absolute;inset:0;transform-origin:0 0;opacity:.75}#powers span{position:relative}
 #tail{width:min(38vw,210px);height:12px;border-radius:9px;background:#3a0f3f66;overflow:hidden;margin-top:8px}
 #tail i{display:block;height:100%;border-radius:9px;background:linear-gradient(90deg,#ff3348,#ff2f9e,#5a43ff,#19dcff);transform-origin:0 0}
 #pop{position:fixed;left:0;right:0;top:27%;font-size:clamp(34px,8vw,64px);opacity:0}
@@ -70,15 +78,36 @@ button:focus-visible,a:focus-visible{outline:3px solid var(--cream);outline-offs
 #rows li{display:grid;grid-template-columns:26px minmax(0,1fr) auto;gap:8px;padding:5px 8px;border-radius:10px;font-variant-numeric:tabular-nums}
 #rows li span:nth-child(2){overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #rows li.me{background:var(--sun);color:var(--ink)}#rows li.none{display:block}
-#rank,#note,#ends{font-size:14px;padding:4px 8px 0}#rank:empty,#note:empty,#ends:empty{display:none}#ends{color:var(--sun)}
-#news{display:grid;min-height:44px;align-content:center;max-width:min(100%,24em);padding:5px 20px 6px;border-radius:99px;background:var(--ink);font-size:14px;line-height:1.3;text-shadow:none}#news b{font-size:16px;color:var(--sun)}
-#news:empty,#news:not(:empty)~.foot #tagline{display:none}
 #sign{display:flex;gap:8px;margin-top:10px}
 #sign input{flex:1;min-width:0;height:48px;border:0;border-radius:14px;padding:0 14px;font:700 16px Figtree,system-ui,sans-serif;background:var(--cream);color:var(--ink);user-select:text;-webkit-user-select:text}
 #sign #dice{flex:none;width:48px;padding:0;display:grid;place-items:center;background:var(--rose);color:var(--cream)}
 #sign button{height:48px;padding:0 16px;border-radius:14px;background:var(--sun);color:var(--ink);font-weight:800}
-#rename,#leaders,#fresh{min-height:44px;padding:0 10px;text-decoration:underline;text-underline-offset:4px}
+.links{display:flex;gap:10px;flex-wrap:wrap;justify-content:center}
+#rename,#leaders,#fresh,#hangar-open,#share{min-height:44px;padding:0 10px;text-decoration:underline;text-underline-offset:4px}
 #slot{display:contents}
+#rank,#note,#champion,#ends{font-size:14px;padding:4px 8px 0}#rank:empty,#note:empty,#champion:empty,#ends:empty{display:none}#champion,#ends{color:var(--sun)}
+#news{display:grid;min-height:44px;align-content:center;max-width:min(100%,24em);padding:5px 20px 6px;border-radius:99px;background:var(--ink);font-size:14px;line-height:1.3;text-shadow:none}#news b{font-size:16px;color:var(--sun)}
+#news:empty,#news:not(:empty)~.foot #tagline{display:none}
+.crown{width:1.25em;height:1.05em;vertical-align:-.12em;margin-left:6px;fill:#ffb400;stroke:var(--ink);stroke-width:1.2;stroke-linejoin:round}
+#finale{z-index:4;pointer-events:auto;background:linear-gradient(#3a0f3fb0,#3a0f3f00 30%,#3a0f3f00 48%,#3a0f3fd9 78%)}
+#finale h2{font:400 clamp(30px,8.6vw,54px)/1.05 Shrikhand,Georgia,serif;margin-top:max(50px,5vh);transform:rotate(-2deg)}
+#finale .foot{gap:10px}#finale-name{font-size:clamp(50px,16vw,110px);color:var(--sun);overflow-wrap:anywhere}
+#finale-score{font-size:clamp(28px,8vw,48px)}#finale p{max-width:24em;text-wrap:balance}#finale .go{margin-top:10px}
+#finale-next{display:flex;gap:6px 20px;flex-wrap:wrap;justify-content:center;font-variant-numeric:tabular-nums}
+#hangar{justify-content:safe center;gap:14px;background:#3a0f3fe8;pointer-events:auto;z-index:2;overflow-y:auto;touch-action:pan-y}
+#hangar>.big{font-size:clamp(38px,11vw,64px)}
+.card{width:min(100%,380px);background:var(--ink);border-radius:22px;padding:14px 18px;text-align:left;text-shadow:none}
+#missions{list-style:none;padding:0;display:grid;gap:12px}
+#missions li{display:grid;grid-template-columns:1fr auto;gap:5px 12px;font-variant-numeric:tabular-nums}
+#missions b{grid-column:1/-1;height:8px;border-radius:9px;background:#ffffff26;overflow:hidden}
+#missions i{display:block;height:100%;border-radius:9px;background:var(--sun);transform-origin:0 0}
+#mission-count{font-size:14px;margin-top:12px}#mission-count:empty{display:none}
+#dragons{display:grid;grid-template-columns:repeat(4,1fr);gap:10px 6px}
+#dragons button{display:grid;justify-items:center;gap:5px;font-size:13px;padding:6px 0;border-radius:14px;min-height:44px}
+#dragons button[aria-pressed=true]{background:var(--rose)}
+#dragons i{width:44px;height:44px;border-radius:50%}
+#dragons button:disabled{cursor:default}#dragons button:disabled i{filter:grayscale(1) brightness(.55)}
+#earned{display:grid;gap:4px;color:var(--sun)}#earned:empty{display:none}
 #steer{display:grid;grid-template-columns:1fr auto;gap:2px 12px;width:min(100%,320px);background:var(--ink);border-radius:22px;padding:16px 20px 12px;pointer-events:auto;text-align:left;text-shadow:none;font-size:18px}
 #steer output{font-variant-numeric:tabular-nums;color:var(--sun)}
 #steer input{grid-column:1/-1;appearance:none;-webkit-appearance:none;width:100%;height:44px;margin:0;background:none;touch-action:none;cursor:pointer}
@@ -95,8 +124,9 @@ button:focus-visible,a:focus-visible{outline:3px solid var(--cream);outline-offs
 <body>
 <canvas id="c" aria-label="Longtail game view"></canvas>
 <div id="hud" class="layer" hidden>
-  <div class="top"><div style="text-align:left"><div id="score" class="big">0</div><div id="tail" role="img" aria-label="Tail length"><i></i></div><div id="mult" class="big"></div></div></div>
+  <div class="top"><div style="text-align:left"><div id="score" class="big">0</div><div id="tail" role="img" aria-label="Tail length"><i></i></div><div id="mult" class="big"></div><div id="rival"></div><div id="powers"></div></div></div>
   <div id="pop" class="big" aria-live="polite"></div>
+  <div id="toast" role="status"></div>
   <button class="surge l" aria-label="Surge, left"><span>Surge</span></button>
   <button class="surge r" aria-label="Surge, right"><span>Surge</span></button>
 </div>
@@ -109,7 +139,7 @@ button:focus-visible,a:focus-visible{outline:3px solid var(--cream);outline-offs
     <button id="fresh" hidden>Start a new flight</button>
     <button id="daily" class="go alt" hidden>Daily flight<small id="daily-note"></small></button>
     <div class="small" id="how">Drag anywhere to fly</div>
-    <button id="leaders" hidden>Leaderboard</button>
+    <div class="links"><button id="hangar-open">Missions</button><button id="leaders" hidden>Leaderboard</button></div>
     <div class="small" id="slow" hidden>Your browser isn't using your graphics card, so this is the simple version. Turn on hardware acceleration in its settings to see the full one.</div>
     <div class="small" id="made"><a href="https://blood-lang.org" target="_blank" rel="noopener">Written in Blood</a><span id="weight"></span></div>
   </div>
@@ -119,17 +149,30 @@ button:focus-visible,a:focus-visible{outline:3px solid var(--cream);outline-offs
   <div class="n big" id="fs">0</div>
   <dl><div><dt>Best</dt><dd id="fb">0</dd></div><div><dt>Gems</dt><dd id="fg">0</dd></div><div><dt>Longest chain</dt><dd id="fc">0</dd></div></dl>
   <div id="slot"><div id="board" hidden>
-    <div class="tabs"><button id="tab-daily" aria-pressed="false">Daily flight</button><button id="tab-endless" aria-pressed="true">All time</button></div>
-    <ol id="rows"></ol><div id="rank"></div><div id="ends"></div><div id="note" role="status"></div>
+    <div class="tabs"><button id="tab-daily" aria-pressed="false">Daily flight</button><button id="tab-endless" aria-pressed="true">This season</button></div>
+    <ol id="rows"></ol><div id="rank"></div><div id="champion"></div><div id="ends"></div><div id="note" role="status"></div>
     <form id="sign" hidden><input id="name" aria-label="Your name" placeholder="Your name" minlength="2" maxlength="14" required autocomplete="nickname"><button type="button" id="dice" aria-label="Suggest another name"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 0 0-14.5-3.5L4 9M4 4v5h5M4 13a8 8 0 0 0 14.5 3.5L20 15M20 20v-5h-5"/></svg></button><button>Save</button></form>
     <button id="rename" hidden>Change name</button>
   </div></div>
+  <div id="earned"></div>
   <button id="again" class="go">Fly again</button>
+  <button id="share">Challenge a friend</button>
 </div>
 <div id="lead" class="layer" style="justify-content:center;gap:20px;background:#3a0f3fe8;pointer-events:auto;z-index:2" hidden>
   <div class="big" style="font-size:clamp(38px,11vw,64px);order:-1">Leaderboard</div>
   <button id="back" class="go" style="order:1">Back</button>
 </div>
+<div id="hangar" class="layer" hidden>
+  <div class="big">Missions</div>
+  <div class="card"><ul id="missions"></ul><div id="mission-count"></div></div>
+  <div class="card"><div id="dragons" role="group" aria-label="Choose your dragon"></div></div>
+  <button id="hangar-back" class="go">Back</button>
+</div>
+<div id="finale" class="layer" role="dialog" aria-labelledby="finale-title" hidden>
+  <h2 id="finale-title"></h2>
+  <div class="foot"><div id="finale-name" class="big"></div><div id="finale-score" class="big"></div><div id="finale-next"></div><p id="finale-note"></p><button id="finale-go" class="go"></button></div>
+</div>
+<template id="crown-icon"><svg class="crown" viewBox="0 0 24 20" role="img" aria-label="Last season's champion"><path d="M3 18h18l2-13-6.5 5L12 2 7.5 10 1 5z"/></svg></template>
 <div id="paused" class="layer" style="justify-content:center;gap:20px;background:#3a0f3f73" hidden>
   <div class="big" style="font-size:clamp(52px,14vw,96px)">Paused</div>
   <label id="steer">Steering <output id="steer-v">100%</output><input id="steer-in" type="range" min="50" max="200" step="10" value="100"></label>

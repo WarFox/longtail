@@ -4,15 +4,16 @@
 //                    `day` is set for a daily flight: days since 1970, UTC
 //   POST /api/name   { player, name }    -> board
 //   POST /api/board  { player }          -> board
-// board = { daily: { rows, rank }, endless: { rows, rank }, season, ends }, row = { name, score, me }
+// board = { daily: { rows, rank }, endless: { rows, rank }, season, ends, last }, row = { name, score, chain, me, crown }
 // `ends` is when the season closes (SEASON_ENDS in wrangler.jsonc), or null. A flight counts if it
-// took off before then.
+// took off before then. `last` is last season's { season, podium }; its winner wears the crown.
+// Equal scores are split by the longer chain, then by who got there first.
 const json = (data, status = 200) => Response.json(data, { status, headers: { 'cache-control': 'no-store' } });
 const bad = (error, status = 400) => json({ error }, status);
 const enc = new TextEncoder();
 const hex = b => [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join('');
 // Raise with SEASON in web/board.js when a change to the rules makes old scores unfair.
-const SEASON = 2;
+const SEASON = 3;
 // What players see. SEASON 1 was the game's first hour, before anyone was told about seasons.
 const SHOWN = SEASON - 1;
 const TOP = 10, MAX_AGE = 2 * 3600e3;
@@ -36,13 +37,16 @@ const whole = (n, max) => Number.isInteger(n) && n >= 0 && n <= max;
 const DAY = 864e5, dayOf = t => Math.floor(t / DAY);
 async function board(env, player) {
   const today = dayOf(Date.now()), me = player || '';
-  // `daily IS ?` matches NULL too, so one query serves both boards. One row per player: SQLite
-  // takes `name` from the row that holds the MAX.
-  const top = day => env.DB.prepare('SELECT player, name, MAX(score) AS score FROM runs WHERE season = ? AND daily IS ? GROUP BY player ORDER BY score DESC, at LIMIT ?').bind(SEASON, day, TOP);
-  const place = day => env.DB.prepare('WITH mine AS (SELECT MAX(score) AS best FROM runs WHERE player = ?1 AND daily IS ?2 AND season = ?3) SELECT best, (SELECT 1 + COUNT(DISTINCT player) FROM runs WHERE daily IS ?2 AND season = ?3 AND score > best) AS rank FROM mine').bind(me, day, SEASON);
-  const [a, b, c, d] = (await env.DB.batch([top(today), place(today), top(null), place(null)])).map(r => r.results);
-  const one = (rows, [p]) => ({ rows: rows.map(x => ({ name: x.name, score: x.score, me: x.player === player })), rank: p.best === null ? null : p.rank });
-  return { daily: one(a, b), endless: one(c, d), season: SHOWN, ends: endOf(env) };
+  // Each player's best flight, then everyone in order. `daily IS ?` matches NULL too, so one query
+  // serves both boards. It returns the top rows and, wherever it stands, the player's own.
+  const ranked = (season, day, top) => env.DB.prepare(`
+    WITH best AS (SELECT *, ROW_NUMBER() OVER (PARTITION BY player ORDER BY score DESC, chain DESC, at, id) AS n FROM runs WHERE season = ?1 AND daily IS ?2),
+    placed AS (SELECT player, name, score, chain, ROW_NUMBER() OVER (ORDER BY score DESC, chain DESC, at, id) AS place FROM best WHERE n = 1)
+    SELECT * FROM placed WHERE place <= ?3 OR player = ?4 ORDER BY place`).bind(season, day, top, me);
+  const [a, b, c] = (await env.DB.batch([ranked(SEASON, today, TOP), ranked(SEASON, null, TOP), ranked(SEASON - 1, null, 3)])).map(r => r.results);
+  const list = (rows, top) => rows.filter(x => x.place <= top).map(x => ({ name: x.name, score: x.score, chain: x.chain, me: x.player === player, crown: x.player === c[0]?.player }));
+  const one = rows => ({ rows: list(rows, TOP), rank: rows.find(x => x.player === player)?.place ?? null });
+  return { daily: one(a), endless: one(b), season: SHOWN, ends: endOf(env), last: { season: SHOWN - 1, podium: list(c, 3) } };
 }
 
 async function api(req, env, path) {
@@ -76,7 +80,7 @@ async function api(req, env, path) {
   const s = ms / 1000;
   if (b.score > 2000 + s * 5000 || b.gems > 10 + s * 8 || b.chain > 40 + s * 20) return bad("That score came in faster than a dragon can fly, so it wasn't saved.", 403);
   await env.DB.batch([
-    env.DB.prepare('INSERT OR IGNORE INTO runs (id, player, name, score, gems, chain, at, daily, season) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)').bind(id, player, name, b.score, b.gems, b.chain, Date.now(), day, SEASON),
+    env.DB.prepare('INSERT OR IGNORE INTO runs (id, player, name, score, gems, chain, at, daily, season, secs) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)').bind(id, player, name, b.score, b.gems, b.chain, Date.now(), day, SEASON, Math.round(s)),
     env.DB.prepare('UPDATE runs SET name = ? WHERE player = ?').bind(name, player)]);
   return json(await board(env, player));
 }

@@ -7,3 +7,4 @@ web/longtail-wasm.js
 wrangler.deploy.jsonc
 playwright-report/
 test-results/
+wrangler.test.jsonc

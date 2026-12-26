@@ -2,15 +2,17 @@
 // It has no browser dependencies, so the tests use it too.
 
 // Same order as `state_of` in src/game.blood.
-export const STATE = ['mode', 'score', 'dist', 'tail', 'meter', 'surge', 'combo', 'chain', 'gems', 'world', 'patterns', 'x'];
+export const STATE = ['mode', 'score', 'dist', 'tail', 'meter', 'surge', 'combo', 'chain', 'gems', 'world', 'patterns', 'x', 'fire', 'shield', 'magnet'];
 export const MODE = { title: 0, play: 1, over: 2 };
 // Same numbers as the `EV_` constants in src/game.blood.
-export const EVENTS = [null, 'gem', 'hoop', 'hit', 'surge', 'smash', 'near', 'world', 'over', 'ready', 'boss', 'slain', 'gold', 'ram'];
+export const EVENTS = [null, 'gem', 'hoop', 'hit', 'surge', 'smash', 'near', 'world', 'over', 'ready', 'boss', 'slain', 'gold', 'ram', 'power', 'saved', 'moment', 'comet'];
+// Values that come with `power` and `moment`: the `E_` and moment constants in src/game.blood.
+export const POWER = { 9: 'fire', 10: 'bubble', 11: 'magnet' }, MOMENT = { 1: 'comet', 2: 'whale', 3: 'stream' };
 // Same order as `lt_step` reads them.
 const INPUT = ['dt', 'mode', 'ax', 'ay', 'dx', 'dy', 'kx', 'ky', 'surge', 'music', 'aspect', 'calm', 'auto'];
 // Same order as `resume` reads them.
 const FLIGHT = ['score', 'dist', 'tail', 'meter', 'gems', 'chain', 'patterns'];
-const UNIFORMS = 84, PER_MESH = 600, MODEL_FLOATS = 200000, FX = 64000, FX_COUNT = 8;
+const UNIFORMS = 84, PER_MESH = 600, MODEL_FLOATS = 260000, FX = 64000, FX_COUNT = 8;
 
 export async function createEngine(bytes) {
   const { instance } = await WebAssembly.instantiate(bytes, {});
@@ -42,6 +44,10 @@ export async function createEngine(bytes) {
     resume(seed, flight, { daily = false } = {}) { floats(scratch, FLIGHT.length).set(FLIGHT.map(k => flight[k])); B.lt_resume(game, 1, seed >>> 0, +daily, scratch, FLIGHT.length); },
     /** Dresses the game: 0 for none, 1 Christmas, 2 New Year. Never changes the rules. */
     festive(season) { B.lt_festive(game, 1, season); },
+    /** Which dragon to draw, 0 to 7. Never changes the rules. */
+    skin(n) { B.lt_skin(game, 1, n); },
+    /** Puts the champion's crown on the dragon. Never changes the rules. */
+    crown(on) { B.lt_crown(game, 1, on); },
     /** Advances the game and returns what happened as `{ kind, value }`. */
     step(input) {
       floats(scratch, INPUT.length).set(INPUT.map(k => input[k] || 0));

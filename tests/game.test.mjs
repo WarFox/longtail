@@ -3,6 +3,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createEngine, MODE } from '../web/engine.js';
+import { DRAGONS, MISSIONS, createQuests } from '../web/quests.js';
+import { challengeUrl, createChase, overtaken, readChallenge } from '../web/rivals.js';
 import { seasonEnds, seasonNews, timeLeft } from '../web/season.js';
 import { PLAYERS, play, median } from './players.mjs';
 
@@ -82,9 +84,65 @@ test('every world can be cleared on the first lap, the dark and the rocks includ
     s = engine.state(); assert.ok(hits <= 2 && s.mode === MODE.play, `world ${world} seed ${seed}: ${hits} hits`);
   }
 });
-test('seasons change the look and never the game', () => {
-  const fly = season => { engine.festive(season); engine.reset(77, { daily: true }); for (let i = 0; i < 2400; i++) { step(i); if (i % 60 === 0) drawable(); } engine.festive(0); return engine.state(); };
-  const plain = fly(0); assert.deepEqual(fly(1), plain); assert.deepEqual(fly(2), plain);
+test('seasons and dragons change the look and never the game', () => {
+  const fly = (season, skin = 0, crown = 0) => { engine.festive(season); engine.skin(skin); engine.crown(crown); engine.reset(77, { daily: true }); for (let i = 0; i < 2400; i++) { step(i); if (i % 60 === 0) drawable(); } engine.festive(0); engine.skin(0); engine.crown(0); return engine.state(); };
+  const plain = fly(0); assert.deepEqual(fly(1), plain); assert.deepEqual(fly(2), plain); assert.deepEqual(fly(1, 3, 1), plain); for (const i of DRAGONS.keys()) assert.deepEqual(fly(0, i), plain);
+});
+test('every flight meets power-ups and all three moments, and a comet can be caught', () => {
+  for (const seed of [1, 2, 3]) {
+    engine.reset(seed); const powers = new Set(), moments = new Set(); let comets = 0;
+    for (let i = 0; i < 120 * 60; i++) for (const { kind, value } of step(i)) { if (kind === 'power') powers.add(value); if (kind === 'moment') moments.add(value); comets += kind === 'comet'; }
+    assert.ok(powers.size >= 2 && moments.size === 3 && comets >= 1, `seed ${seed}: ${[...powers]} | ${[...moments]} | ${comets}`);
+  }
+});
+test('a bubble takes one hit and the tail stays whole', () => {
+  // Hold still in mid-river until something hits, on courses where a bubble was picked up first.
+  let seen = 0;
+  for (let seed = 1; seed < 60 && !seen; seed++) {
+    engine.reset(seed); let i = 0;
+    while (i < 5400 && !engine.state().shield) step(i++);
+    for (let k = 0; k < 1800 && engine.state().shield; k++) {
+      const { tail } = engine.state(), events = engine.step({ dt: DT, music: i++ * DT, aspect: .46 });
+      if (events.some(e => e.kind === 'saved')) { seen++; assert.ok(engine.state().tail >= tail && !engine.state().shield); }
+    }
+  }
+  assert.equal(seen, 1);
+});
+test('fire burns thorns without a surge', () => {
+  engine.reset(5); let burned = 0;
+  for (let i = 0; i < 7200; i++) { const on = engine.state().fire > 0; for (const e of engine.step({ dt: DT, music: i * DT, aspect: .46, auto: 1 })) burned += on && e.kind === 'smash'; }
+  assert.ok(burned > 5, String(burned));
+});
+test('missions open three at a time, unlock dragons and are remembered', () => {
+  const disk = {}, io = { load: k => disk[k] && JSON.parse(disk[k]), save: (k, v) => { disk[k] = JSON.stringify(v); } };
+  assert.equal(new Set(MISSIONS.map(m => m.id)).size, MISSIONS.length); assert.equal(DRAGONS.at(-1).at, MISSIONS.length);
+  let q = createQuests(io); q.begin(); const at = { gems: 0, chain: 0, score: 0, world: 0 };
+  assert.deepEqual(q.open().map(m => m.id), ['gems60', 'hoops8', 'power2']); assert.equal(q.check(at), null);
+  for (let i = 0; i < 8; i++) q.event('hoop');
+  q.event('power'); q.event('power');
+  const won = q.check({ ...at, gems: 61 }); assert.equal(won.missions.length, 3); assert.equal(won.dragon.name, 'Jade'); assert.ok(q.unlocked(1) && !q.unlocked(2));
+  q = createQuests(io); assert.equal(q.earned(), 3); assert.equal(q.open()[0].id, 'slain1');
+  // The same day counts once.
+  q.begin(100); q.begin(100); q.begin(101); assert.equal(JSON.parse(disk.quests).days, 2);
+  // Everything can be finished, and then nothing is left.
+  for (let d = 102; d < 110; d++) q.begin(d);
+  for (const k of ['hoop', 'smash', 'near', 'gold', 'slain', 'power', 'comet']) for (let i = 0; i < 400; i++) q.event(k);
+  for (let i = 0; i < 12; i++) q.check({ gems: 1e4, chain: 1e4, score: 1e7, world: 30 });
+  assert.equal(q.open().length, 0); assert.ok(q.unlocked(DRAGONS.length - 1));
+});
+test('the chase names who is next, who was passed and who took your place', () => {
+  const rows = [{ name: 'Juniper', score: 900 }, { name: 'Me', score: 700, me: true }, { name: 'Otto', score: 500 }, { name: 'Pearl', score: 100 }];
+  const c = createChase(rows, null); assert.equal(c.next().name, 'Pearl'); assert.equal(c.passed(100), null);
+  assert.equal(c.passed(600).name, 'Otto'); assert.equal(c.next().name, 'Juniper'); assert.equal(c.passed(901).name, 'Juniper'); assert.ok(c.leading()); assert.ok(!createChase([], null).leading());
+  assert.deepEqual(overtaken({ season: 3, rank: 1 }, 3, { rows, rank: 2 }), { name: 'Juniper', score: 900, place: 1 });
+  assert.equal(overtaken({ season: 2, rank: 1 }, 3, { rows, rank: 2 }), null); assert.equal(overtaken({ season: 3, rank: 2 }, 3, { rows, rank: 2 }), null);
+});
+test('challenge links survive the trip, and bad ones are ignored', () => {
+  const read = (c, today = 50) => readChallenge(new URL(challengeUrl('https://x.test/', c)).search, today);
+  assert.deepEqual(read({ name: 'Sample Name', score: 1234, day: null }), { name: 'Sample Name', score: 1234, day: null });
+  assert.deepEqual(read({ name: 'Otto', score: 9, day: 50 }), { name: 'Otto', score: 9, day: 50 }); assert.equal(read({ name: 'Otto', score: 9, day: 49 }), null);
+  for (const bad of ['', '?beat=Otto', '?beat=&score=5', '?beat=Otto&score=-5', '?beat=Otto&score=1e99', '?beat=Otto&score=abc']) assert.equal(readChallenge(bad, 50), null, bad);
+  assert.equal(readChallenge('?beat=%3Cimg%20src%3Dx%3E&score=5', 50).name, 'img srcx');
 });
 test('a season counts down, names its leader and then its winner', () => {
   const ends = Date.parse('2027-01-01T00:00:00Z'), hour = 3600e3, rows = [{ name: 'Juniper', score: 345678 }], at = (left, r = rows) => seasonNews({ season: 1, ends, rows: r }, ends - left);
