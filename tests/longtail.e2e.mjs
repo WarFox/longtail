@@ -251,3 +251,13 @@ test('the champion is told so, and a newcomer is not interrupted', async ({ page
   await expect(page.locator('#finale-title')).toHaveText("You're the Season 2 champion!", { timeout: 60000 }); await expect(page.locator('#finale-note')).toContainText('Your dragon wears the crown');
   expect(errors).toEqual([]);
 });
+
+test('without 3D graphics the page still shows the game, and shared links have a picture', async ({ page, request }) => {
+  await page.addInitScript("HTMLCanvasElement.prototype.getContext = () => null");
+  await page.route(/fonts\.(googleapis|gstatic)\.com/, r => r.abort());
+  const picture = page.waitForResponse('**/preview.jpg'); await page.goto('/', { waitUntil: 'domcontentloaded' });
+  await expect(page.locator('#fail')).toContainText('Longtail is a 3D game'); expect((await picture).ok()).toBe(true);
+  await page.screenshot({ path: 'test-results/no3d.png' });
+  const image = new URL(await page.locator('meta[property="og:image"]').getAttribute('content')), r = await request.get(image.pathname);
+  expect(r.headers()['content-type']).toBe('image/jpeg');
+});
