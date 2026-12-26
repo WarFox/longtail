@@ -18,7 +18,8 @@ pub const M_ROCK: u64 = 11
 pub const M_SANTA: u64 = 12
 pub const M_PARTY: u64 = 13
 pub const M_GIFT: u64 = 14
-pub const MESHES: u64 = 15
+pub const M_CROWN: u64 = 15
+pub const MESHES: u64 = 16
 
 fn vert(mut o: [f32], mut n: u64, p: V3, m: V3, tint: f32, aux: f32) {
     o[n] = p.x
@@ -271,6 +272,21 @@ fn party_hat(mut o: [f32], mut n: u64) {
     ball(mut o, mut n, v3(0.0, 1.7, 0.42), v3(0.19, 0.19, 0.19), 2.0, 0.0, 9, 6)
 }
 
+/// The champion's crown: a gold band, six points tipped with pearls, and jewels round the rim.
+fn crown(mut o: [f32], mut n: u64) {
+    cone(mut o, mut n, v3(0.0, 0.5, 0.12), v3(0.0, 0.84, 0.15), 0.5, 0.56, 4.0, 0.0, 18)
+    ball(mut o, mut n, v3(0.0, 0.52, 0.12), v3(0.55, 0.08, 0.55), 5.0, 0.0, 18, 5)
+    ball(mut o, mut n, v3(0.0, 0.76, 0.15), v3(0.5, 0.2, 0.5), 3.0, 0.0, 12, 5)
+    for i in 0..6 {
+        let a = i.to_f32() / 6.0 + 0.25
+        let x = cost(a)
+        let z = sint(a)
+        cone(mut o, mut n, v3(x * 0.5, 0.78, 0.15 + z * 0.5), v3(x * 0.68, 1.32, 0.17 + z * 0.68), 0.21, 0.03, 4.0, 0.0, 6)
+        ball(mut o, mut n, v3(x * 0.69, 1.36, 0.17 + z * 0.69), v3(0.1, 0.1, 0.1), 2.0, 0.0, 8, 6)
+        ball(mut o, mut n, v3(cost(a + 0.0833) * 0.55, 0.68, 0.14 + sint(a + 0.0833) * 0.55), v3(0.09, 0.09, 0.09), 1.0, 0.0, 7, 5)
+    }
+}
+
 /// A square slab centred on the origin's axis, from `y0` to `y1`.
 fn slab(mut o: [f32], mut n: u64, y0: f32, y1: f32, r: f32, tint: f32) {
     cone(mut o, mut n, v3(0.0, y0, 0.0), v3(0.0, y1, 0.0), r, r, tint, 0.0, 4)
@@ -324,6 +340,7 @@ pub fn lt_meshes(mut o: [f32], mut first: [u32]) {
         if m == M_SANTA { santa_hat(mut o, mut n) }
         if m == M_PARTY { party_hat(mut o, mut n) }
         if m == M_GIFT { gift(mut o, mut n) }
+        if m == M_CROWN { crown(mut o, mut n) }
     }
     first[MESHES] = (n / 8).to_u32()
 }

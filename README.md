@@ -21,6 +21,7 @@ Blood runs the rules, builds every 3D model and makes all the music and sound ef
 | `web/renderer.js`, `web/shaders.js` | WebGL drawing and quality levels |
 | `web/sound.js`, `web/controls.js` | Audio playback; touch, mouse and keys |
 | `web/main.js`, `web/board.js` | Screens and saved flights; the leaderboard panel |
+| `web/quests.js`, `web/rivals.js` | Missions and dragons; who to beat, who beat you, challenge links |
 | `server/worker.js` | The leaderboard API |
 
 The rules never touch the browser, and the browser never decides a rule. If you change the order of anything in `lt_state`, `lt_step` or `resume`, change the matching list in `web/engine.js`.
@@ -66,17 +67,28 @@ For your own domain, uncomment `routes` in `wrangler.jsonc`. The token then also
 
 From 18 December the game dresses for Christmas, and from 31 December to 3 January for New Year, by the player's own calendar. It changes only looks and sounds: a test checks that the same flight scores the same in every season. Tap the title five times to try them on at any time of year.
 
+## Things to chase
+
+- **Power-ups** come in pairs, one on each side of the river, and you can only reach one: fire breath, a bubble that takes a hit, or a gem magnet. They thin out as you go and stop at 12 km, so every flight still ends.
+- **Moments** come every five patterns: a comet to catch, a leaping whale, or a slipstream of hoops. All three come round before one repeats.
+- **Rivals:** a flight shows the next score above yours. The title says who has taken your place since you last looked, and a finished flight can be shared as a challenge link.
+- **Missions** open three at a time, and unlock seven more dragons. They live in the player's browser and carry over between seasons. Add one to `MISSIONS` in `web/quests.js`, and keep the last dragon's `at` equal to the number of missions.
+
 ## Difficulty
 
 `npm run balance` flies four kinds of player, from a child to an ace, over 15 courses and prints how long each lasts. They see gems and thorns as they are drawn, react late and aim badly. The numbers to turn are at the top of `src/game.blood` and in `cruise`, `heat`, `pace` and `gap`. `pace` matters most: going faster isn't harder by itself, because the gaps stretch with speed.
 
 To end a season, set `SEASON_ENDS` in `wrangler.jsonc`. The title counts down to it for the last two weeks, and flights that take off later aren't ranked.
 
+The new season opens with a ceremony for last season's top three, once for each returning player. The winner has a crown beside their name, and on their dragon, until the season after. Clear `SEASON_ENDS` when you raise `SEASON`.
+
 If a change makes old scores unfair, raise `SEASON` in both `web/board.js` and `server/worker.js`. Boards and personal bests start again, and old runs stay in the database.
 
 ## Leaderboard
 
-The server signs each flight's start time, scores a flight once, and rejects scores earned faster than the game allows. That stops casual cheating, not a determined one. The database keeps a chosen name, scores, times and a hashed random browser id, and no IP addresses.
+Each player's best flight is ranked by score. Equal scores go to the longer chain, then to whoever got there first.
+
+The server signs each flight's start time, scores a flight once, and rejects scores earned faster than the game allows. That stops casual cheating, not a determined one. The database keeps a chosen name, scores, flight times and a hashed random browser id, and no IP addresses.
 
 Remove a player's scores:
 

@@ -1,10 +1,12 @@
 // Puts the pieces together: the engine runs the game, and this file runs the screens around it.
 import { LONGTAIL_WASM } from './longtail-wasm.js';
-import { createEngine, MODE } from './engine.js';
+import { createEngine, MODE, MOMENT, POWER } from './engine.js';
 import { createRenderer } from './renderer.js';
 import { createSound } from './sound.js';
 import { createControls } from './controls.js';
 import { createBoard, SEASON } from './board.js';
+import { DRAGONS, MISSIONS, createQuests } from './quests.js';
+import { challengeUrl, createChase, readChallenge } from './rivals.js';
 import { load, save } from './store.js';
 
 const $ = id => document.getElementById(id);
@@ -21,6 +23,12 @@ function seasonOf(d) {
 }
 // On 31 December the wish is for the year about to start.
 const yearAhead = d => d.getFullYear() + (d.getMonth() === 11 ? 1 : 0);
+const POWERS = {
+  fire: { name: 'Fire breath', hint: 'It aims itself', colour: '#ff5a1f', lasts: 5 },
+  bubble: { name: 'Bubble', hint: 'It takes your next hit', colour: '#19b8e6', lasts: 1 },
+  magnet: { name: 'Gem magnet', hint: 'Every gem counts double', colour: '#ff2f9e', lasts: 10 },
+};
+const MOMENTS = { comet: ['Catch the comet!', 'Stay on its tail'], whale: ['Whale!', 'Follow its leap to the gold'], stream: ['Slipstream!', 'Each hoop makes you faster'] };
 const KEEP_FLIGHT_MS = 60 * 60e3, CHAIN_STEP = 12, TOP_MULTIPLIER = 9;
 
 async function boot() {
@@ -29,12 +37,15 @@ async function boot() {
   const calm = matchMedia('(prefers-reduced-motion: reduce)').matches ? 1 : 0;
   const canvas = $('c'), surges = [...document.querySelectorAll('.surge')];
   const renderer = createRenderer(canvas, engine, calm), sound = createSound(engine, load('muted', 0) === 1);
-  const controls = createControls(canvas, surges, 1), board = createBoard({ onSeason: line => { $('season').textContent = line; } });
+  const controls = createControls(canvas, surges, 1), quests = createQuests({ load, save });
+  const dare = readChallenge(location.search, today());
+  const board = createBoard({ load, save, onNews: tellNews, onSeason: line => { $('season').textContent = line; }, onLast: honour });
   engine.reset(7, { mode: MODE.title });
 
   let screen = 'title', paused = false, ready = false, lockedUntil = 0, clock = 0;
   let best = load('best-' + SEASON, 0), day = null, seed = 0;
   let shownScore = -1, multiplier = 1, surging = false, tipped = false, fighting = false;
+  let chase = createChase([], null), shownRival = '', wins = { missions: [], dragons: [] };
 
   // ── a flight in progress ──
   // Saved every second, so a page update, a refresh or a closed tab doesn't end it.
@@ -54,9 +65,73 @@ async function boot() {
     $('daily-note').textContent = `${dayName(today())}, ${done ? `your best ${d.score.toLocaleString()}` : 'same course for everyone'}`;
   }
 
+  // ── rivals ──
+  function tellNews(who) {
+    $('news').textContent = who ? `${who.name} took your number ${who.place} spot with ${who.score.toLocaleString()}. Win it back?`
+      : dare ? `${dare.name} dares you to beat ${dare.score.toLocaleString()}${dare.day === null ? '' : " on today's daily flight"}` : '';
+  }
+  function race(score) {
+    const who = chase.passed(score), next = chase.next();
+    if (who) { sound.play('ready', .8, 1.25); say(`You passed ${who.name}!`, chase.leading() ? "You're in the lead" : undefined); }
+    const text = next ? `${next.name}, ${Math.max(0, next.score - Math.floor(score)).toLocaleString()} to go` : chase.leading() ? "You're in the lead" : '';
+    if (text !== shownRival) $('rival').textContent = shownRival = text;
+  }
+
+  // ── last season's champion ──
+  // Shown once, to anyone who has flown before. The winner's dragon wears a crown all season.
+  function honour(last) {
+    const [first, ...others] = last?.podium || []; if (!first) return;
+    const wear = () => engine.crown(first.me ? 1 : 0); wear();
+    const flown = board.name() || load('best-' + last.season);
+    if (screen !== 'title' || load('honoured') === last.season) return;
+    save('honoured', last.season); if (!flown) return;
+    $('finale-title').textContent = first.me ? `You're the Season ${last.season} champion!` : `Season ${last.season} champion`;
+    $('finale-name').textContent = first.name; $('finale-score').textContent = first.score.toLocaleString();
+    $('finale-next').replaceChildren(...others.map((r, i) => Object.assign(document.createElement('span'), { textContent: `${i + 2}. ${r.name}, ${r.score.toLocaleString()}` })));
+    $('finale-note').textContent = first.me ? 'Your dragon wears the crown all season, and it shows beside your name.' : `The crown is ${first.name}'s all season. Win Season ${last.season + 1} and it's yours.`;
+    $('finale-go').textContent = `Start Season ${last.season + 1}`;
+    engine.crown(1); show('title', false); show('finale', true);
+    $('finale-go').onclick = () => { wear(); sound.wake(); sound.play('surge', .8); show('finale', false); show('title', true); };
+  }
+
+  // ── missions and dragons ──
+  let dragon = load('dragon', 0); if (!quests.unlocked(dragon)) dragon = 0;
+  engine.skin(dragon);
+  function showHangar() {
+    const open = quests.open(), count = quests.earned(), next = DRAGONS.find(d => d.at > count);
+    $('missions').replaceChildren(...(open.length ? open.map(m => {
+      const li = document.createElement('li'), bar = document.createElement('b'), fill = document.createElement('i');
+      fill.style.transform = `scaleX(${m.now / m.goal})`; bar.append(fill);
+      li.append(Object.assign(document.createElement('span'), { textContent: m.text }), Object.assign(document.createElement('span'), { textContent: `${m.now.toLocaleString()} of ${m.goal.toLocaleString()}` }), bar);
+      return li;
+    }) : [Object.assign(document.createElement('li'), { textContent: "You've finished every mission" })]));
+    $('mission-count').textContent = next ? `${count} of ${MISSIONS.length} done. ${next.at - count} more for the ${next.name} dragon.` : '';
+    $('dragons').replaceChildren(...DRAGONS.map((d, i) => {
+      const b = document.createElement('button'), dot = document.createElement('i'), has = quests.unlocked(i);
+      dot.style.background = `linear-gradient(135deg, ${d.look.join(', ')})`; b.disabled = !has;
+      b.append(dot, has ? d.name : `${d.at} missions`); b.setAttribute('aria-pressed', i === dragon); b.setAttribute('aria-label', has ? d.name : `${d.name}, locked until ${d.at} missions are done`);
+      b.onclick = () => { engine.skin(dragon = i); save('dragon', i); sound.wake(); sound.play('ready', .8); showHangar(); };
+      return b;
+    }));
+  }
+  function progress(state) {
+    const won = quests.check(state); if (!won) return;
+    for (const m of won.missions) { wins.missions.push(m.text); say('Mission done!', m.text); }
+    if (won.dragon) { wins.dragons.push(won.dragon.name); say('New dragon!', `${won.dragon.name} is waiting in Missions and dragons`); }
+    sound.play('surge', .6, 1.3); buzz([20, 40, 20]);
+  }
+
   // ── screens ──
   let poppedAt = 0;
   const pop = (text, hint) => { poppedAt = clock; const p = $('pop'); p.textContent = text; if (hint) p.append(Object.assign(document.createElement('small'), { textContent: hint })); p.classList.remove('on'); void p.offsetWidth; p.classList.add('on'); };
+  // Good news goes in a small note near the bottom, one at a time, clear of the course ahead.
+  let queue = [], toldAt = -9;
+  const say = (head, line = '') => { queue.push([head, line]); };
+  function speak() {
+    if (!queue.length || clock - toldAt < 2.7) return;
+    toldAt = clock; const [head, line] = queue.shift(), t = $('toast');
+    t.replaceChildren(Object.assign(document.createElement('b'), { textContent: head }), line); t.classList.remove('on'); void t.offsetWidth; t.classList.add('on');
+  }
   const enter = n => pop(...WORLDS[n % WORLDS.length]);
   const groove = () => fighting ? 'boss' : multiplier > 2 ? 'hot' : 'play';
   function start(from, daily = false) {
@@ -67,6 +142,9 @@ async function boot() {
     seed = day ?? flight?.seed ?? (Math.random() * 4e9) >>> 0;
     const course = { daily: day !== null };
     board.started(flight?.run); sound.wake();
+    // Passing people is only news from where this flight starts.
+    chase = createChase(board.rows(day !== null), dare && (dare.day === null) === (day === null) ? dare : null); chase.passed(flight?.score || 0);
+    quests.begin(day, flight); wins = { missions: [], dragons: [] }; queue = []; toldAt = -9; $('toast').classList.remove('on'); shownRival = ''; $('rival').textContent = ''; $('earned').replaceChildren();
     if (flight) engine.resume(seed, { patterns: 6, ...flight }, course); else { forget(); engine.reset(seed, course); }
     screen = 'play'; paused = false; multiplier = 1; surging = tipped = fighting = false; controls.drop();
     show('title', false); show('over', false); show('hud', true); show('pause', true); $('mult').textContent = '';
@@ -95,9 +173,21 @@ async function boot() {
       show('hud', false); show('pause', false);
       $('verdict').textContent = (flown === null ? '' : `Daily flight, ${dayName(flown)}. `) + (top ? 'New best flight' : 'Your tail ran out');
       for (const [id, n] of [['fs', score], ['fb', mark], ['fg', gems], ['fc', chain]]) $(id).textContent = n.toLocaleString();
+      const { missions, dragons } = wins;
+      $('earned').replaceChildren(...[missions.length > 1 ? `${missions.length} missions done` : missions.length && `Mission done: ${missions[0]}`, ...dragons.map(d => `New dragon: ${d}`)].filter(Boolean).map(t => Object.assign(document.createElement('div'), { textContent: t })));
+      sharing = { score, day: flown }; $('share').textContent = 'Challenge a friend';
       show('over', true); $('over').scrollTop = 0;
       board.ended({ score, gems, chain, day: flown });
     }, 1100);
+  }
+  let sharing = null;
+  async function share() {
+    const { score, day } = sharing, url = challengeUrl(board.site(), { name: board.name() || 'A friend', score, day });
+    const text = `I scored ${score.toLocaleString()} on ${day === null ? 'Longtail' : "today's Longtail daily flight"}. Can you beat it?`;
+    try {
+      if (navigator.share) await navigator.share({ title: 'Longtail', text, url });
+      else { await navigator.clipboard.writeText(`${text} ${url}`); $('share').textContent = 'Link copied'; }
+    } catch (e) { if (e.name !== 'AbortError') $('share').textContent = "Couldn't share from this browser"; }
   }
   function setMute(on) { sound.mute(on); $('waves').style.display = on ? 'none' : ''; $('mute').setAttribute('aria-pressed', on); save('muted', on ? 1 : 0); if (!on && !paused && screen === 'play') sound.wake(); }
   function setSteer(v) {
@@ -115,6 +205,9 @@ async function boot() {
   $('made').onclick = () => document.activeElement?.blur?.();
   $('play').onclick = () => start(saved);
   $('fresh').onclick = () => start(); $('daily').onclick = () => start(null, true);
+  $('share').onclick = share;
+  $('hangar-open').onclick = () => { showHangar(); show('hangar', true); $('hangar').scrollTop = 0; };
+  $('hangar-back').onclick = () => show('hangar', false);
   $('again').onclick = () => start(null, day !== null);
   $('pause').onclick = () => pause(true); $('resume').onclick = () => pause(false);
   $('mute').onclick = e => { setMute(!sound.muted()); e.currentTarget.blur(); };
@@ -123,7 +216,7 @@ async function boot() {
     if (e.repeat || (e.target.tagName === 'INPUT' && !(e.target.type === 'range' && e.code === 'Escape'))) return;
     if (e.code === 'Space' || e.code === 'Enter') {
       if (screen === 'play') { if (!paused) { controls.surge(); e.preventDefault(); } }
-      else if (!document.activeElement?.matches('button, a')) { e.preventDefault(); start(screen === 'title' ? saved : null, screen === 'over' && day !== null); }
+      else if (!document.activeElement?.matches('button, a') && $('hangar').hidden && $('finale').hidden && $('lead').hidden) { e.preventDefault(); start(screen === 'title' ? saved : null, screen === 'over' && day !== null); }
     }
     if (e.code === 'Escape' || e.code === 'KeyP') pause(!paused);
     if (e.code === 'KeyM') setMute(!sound.muted());
@@ -150,11 +243,22 @@ async function boot() {
     boss: () => { sound.play('hit', .7, .6); buzz([40, 60, 40]); pop('Thorn serpent!', 'Dodge its body, then smash its face'); fighting = true; sound.mix(groove(), .3); },
     ram: () => { sound.play('ready', 1, .75); pop('Ram it!', 'Fly into the gold target'); },
     slain: v => { sound.play('smash', 1, .7); sound.play('surge'); buzz([60, 40, 120]); pop('Serpent smashed!', `+${v.toLocaleString()} and a full surge`); fighting = false; sound.mix(groove(), .3); },
+    power: v => { const p = POWERS[POWER[v]]; sound.play('ready', 1, 1.2); sound.play('hoop', .6, .8); buzz(25); pop(p.name + '!', p.hint); },
+    saved: () => { sound.play('smash', .9, 1.3); sound.knock(); buzz(40); pop('Bubble burst!', 'It saved your tail'); },
+    moment: v => { sound.play('surge', .7, v === 2 ? .7 : 1.15); buzz(20); pop(...MOMENTS[MOMENT[v]]); },
+    comet: v => { sound.play('surge'); sound.play('hoop', .8, 1.5); buzz([30, 30, 60]); pop('Comet caught!', `+${v.toLocaleString()} and fire breath`); },
     over: (v, state) => { sound.play('over'); buzz(150); ended(state); },
   };
+  let shownPowers = '';
   function hud(s) {
     const score = Math.floor(s.score); if (score !== shownScore) $('score').textContent = (shownScore = score).toLocaleString();
     $('tail').firstChild.style.transform = `scaleX(${s.tail})`;
+    const on = [['fire', s.fire], ['bubble', s.shield], ['magnet', s.magnet]].filter(p => p[1] > 0), key = on.map(p => p[0]).join();
+    if (key !== shownPowers) {
+      shownPowers = key;
+      $('powers').replaceChildren(...on.map(([k]) => { const d = document.createElement('div'), i = document.createElement('i'), t = document.createElement('span'); i.style.background = POWERS[k].colour; t.textContent = POWERS[k].name; d.append(i, t); return d; }));
+    }
+    on.forEach(([k, left], i) => { $('powers').children[i].firstChild.style.transform = `scaleX(${Math.min(1, left / POWERS[k].lasts)})`; });
     for (const b of surges) { b.style.setProperty('--m', s.meter); b.classList.toggle('ready', s.meter >= 1 && s.surge <= 0); }
     const m = Math.min(TOP_MULTIPLIER, 1 + Math.floor(s.combo / CHAIN_STEP)), now = s.surge > 0;
     if (m !== multiplier) $('mult').textContent = m > 1 ? '×' + m : '';
@@ -167,8 +271,8 @@ async function boot() {
     clock += dt;
     const events = engine.step({ ...controls.take(), dt, auto, calm, music: sound.time() ?? clock, aspect: innerWidth / innerHeight });
     const state = engine.state();
-    for (const { kind, value } of events) REACT[kind]?.(value, state);
-    if (screen === 'play') { if (clock - savedAt > 1) keep(state); hud(state); }
+    for (const { kind, value } of events) { quests.event(kind); REACT[kind]?.(value, state); }
+    if (screen === 'play') { race(state.score); progress(state); speak(); if (clock - savedAt > 1) keep(state); hud(state); }
     return state;
   }
   let last = 0;
@@ -186,7 +290,7 @@ async function boot() {
 
   $('weight').textContent = `, ${Math.round(bytes.length / 1024)} KB of WebAssembly`;
   show('slow', renderer.software); setMute(sound.muted()); setSteer(load('steer', 100));
-  dress(seasonOf(new Date()));
+  dress(seasonOf(new Date())); tellNews(null);
   offer(load('flight'));
   const hot = window.claude?.hot;
   hot?.snapshot?.(() => ({ flight: saved })); hot?.ready ? hot.ready(d => offer(d?.flight)) : offer(hot?.data?.flight);

@@ -25,6 +25,26 @@ pub const E_GOLD: u32 = 6
 pub const E_COIL: u32 = 7
 pub const E_HEAD: u32 = 8
 pub const COILS: u64 = 24
+/// Power-ups. They come in pairs, and taking one loses the other.
+pub const E_FIRE: u32 = 9
+pub const E_BUBBLE: u32 = 10
+pub const E_MAGNET: u32 = 11
+/// The stars of the special moments: a comet to chase, a leaping whale, and a mark on the river
+/// that announces a moment as you reach it (`sweep` says which).
+pub const E_COMET: u32 = 12
+pub const E_WHALE: u32 = 13
+pub const E_SIGN: u32 = 14
+pub const COMET: u32 = 1
+pub const WHALE: u32 = 2
+pub const STREAM: u32 = 3
+const FIRE_TIME: f32 = 5.0
+const RELOAD: f32 = 0.2
+const MAGNET_TIME: f32 = 10.0
+/// Patterns between one pair of power-ups and the next. They thin out, so they can't carry a
+/// flight for ever, and stop at 12 km.
+fn power_gap(z: f32) -> u32 { if z < 2400.0 { 4 } else { if z < 4800.0 { 7 } else { 12 } } }
+/// Hoops wider than this belong to a slipstream and push the dragon along.
+const JET: f32 = 2.8
 
 /// Metres of river per world, and the two worlds with rules of their own.
 pub const WORLD: f32 = 800.0
@@ -45,6 +65,13 @@ pub const EV_BOSS: u32 = 10
 pub const EV_SLAIN: u32 = 11
 pub const EV_GOLD: u32 = 12
 pub const EV_RAM: u32 = 13
+/// The value is `E_FIRE`, `E_BUBBLE` or `E_MAGNET`.
+pub const EV_POWER: u32 = 14
+/// The bubble took a hit for you.
+pub const EV_SAVED: u32 = 15
+/// The value is `COMET`, `WHALE` or `STREAM`.
+pub const EV_MOMENT: u32 = 16
+pub const EV_COMET: u32 = 17
 
 // Tuning. `npm run balance` shows what a change does to four kinds of player.
 /// Nearest any thorn's centre comes to the marked lane.
@@ -66,6 +93,11 @@ pub struct Ent { kind: u32, used: u32, x: f32, y: f32, z: f32, r: f32, phase: f3
 @repr(C)
 @derive(Copy)
 pub struct Part { x: f32, y: f32, z: f32, vx: f32, vy: f32, vz: f32, life: f32, max: f32, size: f32, hue: f32, fall: f32 }
+
+/// A fireball on its way to entity `at`. `tz` tells it if that slot has been used again since.
+@repr(C)
+@derive(Copy)
+pub struct Shot { live: u32, at: u32, x: f32, y: f32, z: f32, tz: f32 }
 
 /// The whole game in one flat block. Hosts never read it: they use `lt_state` and `lt_events`.
 @repr(C)
@@ -123,6 +155,14 @@ pub struct Game {
     boss: u32
     festive: u32
     rocket: f32
+    skin: u32
+    crown: u32
+    fire: f32
+    reload: f32
+    shield: u32
+    magnet: f32
+    rush: f32
+    shots: [Shot; 8]
     ents: [Ent; 256]
     parts: [Part; 640]
     hx: [f32; 512]
@@ -229,6 +269,12 @@ fn reset(mut g: Game, seed: u32, state: u32) {
     g.seed = seed
     g.boss = 0
     g.boost = 0.0
+    g.fire = 0.0
+    g.reload = 0.0
+    g.shield = 0
+    g.magnet = 0.0
+    g.rush = 0.0
+    for i in 0..8 { g.shots[i].live = 0 }
     g.spin = 0.0
     g.lamp = 1.0
     g.score = 0.0
@@ -323,6 +369,9 @@ fn lay(mut g: Game) {
     let here = g.next_z / WORLD
     let kind: u32 = if g.pats < 2 { g.pats } else { (crnd(mut g) * 7.0).to_u32() }
     if world_at(g.next_z) == EMBER && crnd(mut g) < 0.6 { kind = 7 }
+    // Every fifth pattern is a special moment, and all three come round before one repeats.
+    // They are a breather as well as a show, so past 9 km only every third one is left.
+    if g.pats % 5 == 4 && (g.next_z < 9000.0 || g.pats % 15 == 4) { kind = 9 + (hash_u(g.seed) % 3 + g.pats / 5) % 3 }
     // The last stretch of every world belongs to its serpent.
     let world = floorf(here).to_u32() + 1
     if here - floorf(here) > 0.72 && g.boss != world {
@@ -477,7 +526,72 @@ fn lay(mut g: Game) {
         g.lane_y = 5.4
         steps = 0.8 * COILS.to_f32() + 7.0
     }
+    if kind == 9 {
+        // A comet weaves up the river, dropping gems. Stay on its tail and it can be caught.
+        let ph = crnd(mut g)
+        let bend = 1.0 / (sp * 7.0)
+        let end = z + sp * 14.0
+        spawn(mut g, E_COMET, r * 0.6, 5.3, end, z, bend)
+        let comet = ((g.ecur - 1) % 256).to_u64()
+        g.ents[comet].phase = ph
+        let path = g.ents[comet]
+        spawn(mut g, E_SIGN, 0.0, 0.0, z - 40.0, 0.0, COMET.to_f32())
+        for i in 0..14 {
+            let at = z + sp * i.to_f32()
+            let x = weave_x(path, at)
+            let y = weave_y(path, at)
+            spawn(mut g, E_GEM, x, y, at, 0.8, 0.0)
+            // Marks a gem that stays hidden until the comet has dropped it.
+            g.ents[((g.ecur - 1) % 256).to_u64()].used = 2
+            if i > 3 && i % 2 == 1 { guard(mut g, x, y, at, hot) }
+        }
+        g.lane_x = weave_x(path, end)
+        g.lane_y = weave_y(path, end)
+        steps = 16.0
+    }
+    if kind == 10 {
+        // A whale leaps the river, and the gems follow its arc with gold at the top.
+        let turn = if crnd(mut g) < 0.5 { 1.0 } else { -1.0 }
+        spawn(mut g, E_WHALE, turn, 0.0, z + sp * 6.0, 0.0, 0.0)
+        spawn(mut g, E_SIGN, 0.0, 0.0, z - 40.0, 0.0, WHALE.to_f32())
+        for i in 0..15 {
+            let k = i.to_f32() / 14.0
+            let x = turn * r * mix(-0.65, 0.65, k)
+            let y = 2.2 + 6.4 * sint(k * 0.5)
+            let at = z + sp * i.to_f32()
+            spawn(mut g, if i == 7 { E_GOLD } else { E_GEM }, x, y, at, 0.8, 0.0)
+            if i > 2 && i % 3 == 1 { guard(mut g, x, y, at, hot) }
+            g.lane_x = x
+            g.lane_y = y
+        }
+        steps = 15.0
+    }
+    if kind == 11 {
+        // A slipstream: hoop after hoop, each one faster. The first few have nothing in the way.
+        let ph = crnd(mut g)
+        spawn(mut g, E_SIGN, 0.0, 0.0, z - 40.0, 0.0, STREAM.to_f32())
+        for i in 0..9 {
+            let k = i.to_f32()
+            let x = r * 0.55 * sint(ph + k * 0.13)
+            let y = 5.4 + 1.9 * sint(ph + k * 0.19)
+            let at = z + sp * 2.0 * k
+            spawn(mut g, E_RING, x, y, at, JET + 0.2, 0.0)
+            spawn(mut g, E_GEM, r * 0.55 * sint(ph + (k + 0.5) * 0.13), 5.4 + 1.9 * sint(ph + (k + 0.5) * 0.19), at + sp, 0.8, 0.0)
+            if hot > 1.0 { guard(mut g, x, y, at + sp, hot - 0.3) }
+            g.lane_x = x
+            g.lane_y = y
+        }
+        steps = 19.0
+    }
     g.next_z = z + sp * (steps + mix(2.0, 0.5, sat(hot)))
+    // Now and then the river offers two power-ups, one on each side. You can only reach one.
+    if g.pats % power_gap(z) == 3 && kind != 8 && z < 12000.0 {
+        let at = g.next_z + sp * 2.0
+        let first = (crnd(mut g) * 3.0).to_u32() % 3
+        spawn(mut g, E_FIRE + first, r * -0.55, 5.2, at, 1.0, 0.0)
+        spawn(mut g, E_FIRE + (first + 1) % 3, r * 0.55, 5.2, at, 1.0, 0.0)
+        g.next_z = at + sp * 3.0
+    }
     g.pats += 1
 }
 
@@ -509,9 +623,22 @@ fn gild(mut g: Game, lx: f32, ly: f32, at: f32) {
 /// Where something is when it is `d` metres ahead. Paths follow distance, not time, so rocks and
 /// swinging thorns meet every player in the same place however fast they fly.
 pub fn ent_x(e: Ent, d: f32) -> f32 {
+    if e.kind == E_COMET { return weave_x(e, e.z - d + comet_ahead(d)) }
     if e.kind == E_ROCK { e.x + e.sweep * 0.1 * d } else { e.x + e.sweep * sint(d * 0.0085 + e.phase) }
 }
-pub fn ent_y(e: Ent, d: f32) -> f32 { if e.kind == E_ROCK { e.y + 0.5 * d } else { e.y } }
+pub fn ent_y(e: Ent, d: f32) -> f32 {
+    if e.kind == E_COMET { return weave_y(e, e.z - d + comet_ahead(d)) }
+    if e.kind == E_ROCK { e.y + 0.5 * d } else { e.y }
+}
+/// The comet's path up the river, and how far ahead it seems to be when its catching point is `d`
+/// away: it holds its lead at first, then lets you close in.
+fn weave_x(e: Ent, z: f32) -> f32 { e.x * sint(z * e.sweep + e.phase) }
+fn weave_y(e: Ent, z: f32) -> f32 { e.y + 2.3 * sint(z * e.sweep * 0.7 + e.phase + 0.2) }
+pub fn comet_ahead(d: f32) -> f32 { minf(d, 22.0 + d * 0.22) }
+fn is_power(kind: u32) -> bool { kind == E_FIRE || kind == E_BUBBLE || kind == E_MAGNET }
+/// Where a leaping whale is while its spot on the river is `d` ahead: 0 to 1 through the leap.
+pub fn whale_leap(d: f32) -> f32 { sat((95.0 - d) / 68.0) }
+pub fn whale_x(e: Ent, d: f32) -> f32 { e.x * mix(-15.0, 15.0, whale_leap(d)) }
 fn deadly(kind: u32) -> bool { kind == E_THORN || kind == E_PILLAR || kind == E_ROCK || kind == E_COIL }
 
 fn gain(mut g: Game, pts: f32) {
@@ -527,7 +654,7 @@ fn collect(mut g: Game, i: u64) {
     if g.combo > g.best_combo { g.best_combo = g.combo }
     g.combo_t = 2.6
     g.lamp = minf(g.lamp + 0.14, 1.0)
-    gain(mut g, 10.0)
+    gain(mut g, if g.magnet > 0.0 { 20.0 } else { 10.0 })
     g.tail = minf(g.tail + HEAL_GEM, 1.0)
     let was = g.meter
     if g.surge <= 0.0 { g.meter = minf(g.meter + CHARGE_GEM, 1.0) }
@@ -554,6 +681,16 @@ fn strike(mut g: Game, i: u64) {
     }
     if g.inv > 0.0 || g.state != PLAY { return }
     g.ents[i].used = 1
+    if g.shield > 0 {
+        g.shield = 0
+        g.inv = 1.4
+        g.shake = 0.5
+        g.flash = 0.3
+        g.ents[i].kind = E_NONE
+        puff(mut g, g.px, g.py, g.dist, 70, 17.0, 0.52, 0.06, 0.6)
+        emit(mut g, EV_SAVED, 0.0)
+        return
+    }
     g.tail -= if g.dist < WORLD { HURT_FIRST } else { HURT }
     g.combo = 0
     g.inv = 1.8
@@ -573,16 +710,76 @@ fn strike(mut g: Game, i: u64) {
     }
 }
 
+/// Fire breath: a fireball for each thorn ahead, nearest first.
+fn breathe(mut g: Game, dt: f32) {
+    if g.fire > 0.0 && g.state == PLAY {
+        g.fire = maxf(g.fire - dt, 0.0)
+        g.reload -= dt
+        if g.reload <= 0.0 {
+            let best: f32 = 78.0
+            let pick: u64 = NENT
+            for i in 0..NENT {
+                let e = g.ents[i]
+                let d = e.z - g.dist
+                if !deadly(e.kind) || e.used != 0 || d < 6.0 || d > best { continue }
+                let dx = ent_x(e, d) - g.px
+                let dy = if e.kind == E_PILLAR { 0.0 } else { ent_y(e, d) - g.py }
+                if dx * dx + dy * dy < 42.0 {
+                    best = d
+                    pick = i
+                }
+            }
+            if pick < NENT {
+                for k in 0..8 {
+                    if g.shots[k].live == 0 {
+                        // From here on the thorn is as good as gone, so it can't hurt.
+                        g.ents[pick].used = 3
+                        g.shots[k] = Shot { live: 1, at: pick.to_u32(), x: g.px, y: g.py, z: g.dist + 1.5, tz: g.ents[pick].z }
+                        g.reload = RELOAD
+                        break
+                    }
+                }
+            }
+        }
+    }
+    for k in 0..8 {
+        let s = g.shots[k]
+        if s.live == 0 { continue }
+        let i = s.at.to_u64()
+        let e = g.ents[i]
+        if e.kind == E_NONE || e.z != s.tz { g.shots[k].live = 0; continue }
+        let d = e.z - g.dist
+        let ex = ent_x(e, d)
+        let ey = if e.kind == E_PILLAR { s.y } else { ent_y(e, d) }
+        let go = (g.speed + 95.0) * dt
+        let left = maxf(e.z - s.z, 0.01)
+        let part = minf(go / left, 1.0)
+        let x = mix(s.x, ex, part)
+        let y = mix(s.y, ey, part)
+        g.shots[k].x = x
+        g.shots[k].y = y
+        g.shots[k].z = s.z + go
+        puff(mut g, x, y, s.z + go, 1, 1.5, 0.05, 0.03, 0.8)
+        if part >= 1.0 {
+            g.shots[k].live = 0
+            g.ents[i].kind = E_NONE
+            gain(mut g, 40.0)
+            emit(mut g, EV_SMASH, 0.0)
+            puff(mut g, ex, ey, e.z, 16, 14.0, 0.04, 0.05, 0.5)
+        }
+    }
+}
+
 /// Steers toward the next gem or hoop: the title-screen flight, and the test pilot.
 fn autopilot(mut g: Game) {
     let best: f32 = 60.0
     for i in 0..NENT {
         let e = g.ents[i]
         let d = e.z - g.dist
-        if (e.kind == E_GEM || e.kind == E_RING || e.kind == E_HEAD) && d > 0.5 && d < best {
+        if (e.kind == E_GEM || e.kind == E_RING || e.kind == E_HEAD || e.kind == E_COMET || is_power(e.kind)) && d > 0.5 && d < best {
             best = d
-            g.tx = e.x
-            g.ty = e.y
+            g.tx = ent_x(e, d)
+            g.ty = ent_y(e, d)
         }
     }
     // Then lean away from whatever is about to pass through the dragon, or through its target.
@@ -667,7 +864,9 @@ fn step(mut g: Game, k: Input) {
         if g.surge <= 0.0 { g.inv = 1.2 }
     }
     g.spin = maxf(g.spin - dt * 1.5, 0.0)
-    g.boost += ((if g.surge > 0.0 { 1.0 } else { 0.0 }) - g.boost) * ease_k(4.0, dt)
+    g.rush = maxf(g.rush - dt * 0.4, 0.0)
+    g.magnet = maxf(g.magnet - dt, 0.0)
+    g.boost += ((if g.surge > 0.0 { 1.0 } else { 0.65 * g.rush }) - g.boost) * ease_k(4.0, dt)
 
     let want = if g.state == OVER { 5.0 } else { cruise(g.dist) * (1.0 + 0.6 * g.boost) }
     g.speed += (want - g.speed) * ease_k(2.5, dt)
@@ -698,7 +897,9 @@ fn step(mut g: Game, k: Input) {
         if g.combo_t <= 0.0 { g.combo = 0 }
     }
 
-    let pull = if g.surge > 0.0 { 8.0 } else { 2.3 }
+    breathe(mut g, dt)
+
+    let pull = if g.surge > 0.0 || g.magnet > 0.0 { 8.0 } else { 2.3 }
     for i in 0..NENT {
         let e = g.ents[i]
         if e.kind == E_NONE { continue }
@@ -706,6 +907,23 @@ fn step(mut g: Game, k: Input) {
         if d < -16.0 { g.ents[i].kind = E_NONE; continue }
         if e.kind == E_ROCK && d < 80.0 && d > 0.0 && rnd(mut g) < dt * 14.0 {
             puff(mut g, ent_x(e, d), ent_y(e, d) + 0.8, e.z, 1, 2.5, 0.06, 0.03, 0.8)
+        }
+        if e.kind == E_SIGN && d < 0.0 {
+            g.ents[i].kind = E_NONE
+            if g.state == PLAY { emit(mut g, EV_MOMENT, e.sweep) }
+            continue
+        }
+        if e.kind == E_WHALE {
+            // Up out of the water, over the river, and back in before you arrive.
+            if (e.used == 0 && d < 92.0) || (e.used == 1 && d < 30.0) {
+                g.ents[i].used = e.used + 1
+                puff(mut g, whale_x(e, d), 0.4, e.z, 90, 17.0, 0.55, 0.04, 1.3)
+            }
+            continue
+        }
+        if e.kind == E_COMET && e.z - d + comet_ahead(d) > e.r {
+            let cd = comet_ahead(d)
+            puff(mut g, ent_x(e, d), ent_y(e, d), g.dist + cd, 1, 3.0, 0.11, 0.05, 0.6)
         }
         if e.kind == E_HEAD && e.used == 0 && d < 24.0 * cruise(e.z) * 0.2 + 70.0 {
             g.ents[i].used = 1
@@ -752,16 +970,41 @@ fn step(mut g: Game, k: Input) {
             // Its body falls apart.
             for m in 0..NENT { if g.ents[m].kind == E_COIL { g.ents[m].kind = E_NONE } }
         }
+        if e.kind == E_COMET && d < 2.5 {
+            g.ents[i].kind = E_NONE
+            if q < 3.0 {
+                g.combo += 10
+                g.combo_t = 4.0
+                gain(mut g, 500.0)
+                g.tail = minf(g.tail + 0.03, 1.0)
+                g.flash = 0.35
+                g.shake = 0.6
+                g.fire = maxf(g.fire, 2.5)
+                emit(mut g, EV_COMET, 500.0 * minf(1.0 + (g.combo / 12).to_f32(), 9.0))
+                for w in 0..4 { puff(mut g, e.x, ent_y(e, d), e.z + w.to_f32() * 2.0, 30, 24.0, 0.05 + w.to_f32() * 0.04, 0.04, 0.7) }
+            }
+            continue
+        }
+        if is_power(e.kind) && d < 1.4 && q < 2.4 && g.state == PLAY {
+            if e.kind == E_FIRE { g.fire = FIRE_TIME }
+            if e.kind == E_BUBBLE { g.shield = 1 }
+            if e.kind == E_MAGNET { g.magnet = MAGNET_TIME }
+            emit(mut g, EV_POWER, e.kind.to_f32())
+            puff(mut g, e.x, e.y, e.z + 1.0, 50, 14.0, if e.kind == E_FIRE { 0.05 } else { if e.kind == E_BUBBLE { 0.52 } else { 0.88 } }, 0.05, 0.6)
+            for m in 0..NENT { if is_power(g.ents[m].kind) && absf(g.ents[m].z - e.z) < 1.0 { g.ents[m].kind = E_NONE } }
+            continue
+        }
         // A plane crossing this frame, so nothing is skipped at speed.
         let crossed = d <= 0.0 && e.used == 0
         if e.kind == E_RING && crossed {
             g.ents[i].used = 1
-            if q < 2.7 {
+            if q < e.r + 0.2 {
                 g.combo += 3
                 g.combo_t = 3.0
                 gain(mut g, 50.0)
+                if e.r > JET { g.rush = minf(g.rush + 0.4, 1.0) }
                 g.lamp = 1.0
-                g.tail = minf(g.tail + HEAL_HOOP, 1.0)
+                if e.r < JET { g.tail = minf(g.tail + HEAL_HOOP, 1.0) }
                 if g.surge <= 0.0 && g.meter < 1.0 {
                     g.meter = minf(g.meter + CHARGE_HOOP, 1.0)
                     if g.meter >= 1.0 { emit(mut g, EV_READY, 0.0) }
@@ -839,6 +1082,14 @@ pub fn lt_step(mut gs: [Game], k: [f32]) {
 @export("lt_festive")
 pub fn lt_festive(mut gs: [Game], season: u32) { gs[0].festive = season }
 
+/// Which dragon to draw: a row of `SKINS` in draw.blood. It changes nothing else, and outlasts resets.
+@export("lt_skin")
+pub fn lt_skin(mut gs: [Game], skin: u32) { gs[0].skin = skin }
+
+/// Puts the champion's crown on the dragon, in place of any hat. It outlasts resets.
+@export("lt_crown")
+pub fn lt_crown(mut gs: [Game], on: u32) { gs[0].crown = on }
+
 /// What a host may know, in the order `STATE` in web/engine.js names it. Returns how many.
 @export("lt_state")
 pub fn lt_state(gs: [Game], mut o: [f32]) -> u32 { state_of(gs[0], mut o) }
@@ -855,7 +1106,10 @@ fn state_of(g: Game, mut o: [f32]) -> u32 {
     o[9] = floorf(g.biome)
     o[10] = g.pats.to_f32()
     o[11] = g.px
-    12
+    o[12] = g.fire
+    o[13] = g.shield.to_f32()
+    o[14] = g.magnet
+    15
 }
 
 /// Copies this step's `(kind, value)` pairs out and returns how many there were.
