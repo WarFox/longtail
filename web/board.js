@@ -1,4 +1,4 @@
-import { seasonEnds, seasonLine } from './season.js';
+import { seasonEnds, seasonNews } from './season.js';
 // The leaderboard panel. It only appears where the Worker's API answers, so the game still runs
 // as plain static files anywhere else.
 // Raise with SEASON in server/worker.js when a change to the rules makes old scores unfair.
@@ -46,7 +46,7 @@ export function createBoard({ onSeason }) {
   const open = on => { $('board').hidden = !on; };
   $('leaders').onclick = async () => { $('lead').append($('board')); say(''); asking(false); open(true); $('lead').hidden = false; draw(); try { data = await call('board', { player }); draw(); } catch { say("Couldn't reach the leaderboard."); } };
   $('back').onclick = () => { $('lead').hidden = true; };
-  if (location.protocol.startsWith('http')) call('board', { player }).then(d => { data = d; live = true; $('leaders').hidden = false; draw(); onSeason(seasonLine({ ...d, rows: d.endless.rows }, Date.now())); }).catch(() => {});
+  if (location.protocol.startsWith('http')) call('board', { player }).then(d => { data = d; live = true; $('leaders').hidden = false; draw(); onSeason(seasonNews({ ...d, rows: d.endless.rows }, Date.now())); }).catch(() => {});
 
   return {
     // A resumed flight keeps the run id it took off with.

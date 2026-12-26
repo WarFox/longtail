@@ -162,12 +162,19 @@ test('the server refuses forged, impossible and rude entries', async ({ request 
   expect(daily.rank).toBeGreaterThan(0); expect(endless.rank).toBe(null); expect(endless.rows.some(r => r.me)).toBe(false);
 });
 
-test('the title counts down to the end of the season', async ({ page }) => {
-  await page.route('**/api/board', r => r.fulfill({ json: { daily: { rows: [], rank: null }, endless: { rows: [{ name: 'Juniper', score: 345678, me: false }], rank: null }, season: 2, ends: Date.now() + 5.5 * 864e5 } }));
+test('the title counts down to the end of the season and keeps the dragon\'s face clear', async ({ page }) => {
+  await page.route('**/api/board', r => r.fulfill({ json: { daily: { rows: [], rank: null }, endless: { rows: [{ name: 'Fourteen Chars', score: 345678, me: false }], rank: null }, season: 1, ends: Date.now() + 5.5 * 864e5 } }));
+  // An iPhone in Safari, with its bars showing.
+  await page.setViewportSize({ width: 395, height: 648 });
   const errors = await open(page);
-  await expect(page.locator('#season')).toHaveText('Season 2 ends in 5 days. Juniper leads with 345,678. Can you take the crown?');
-  await page.screenshot({ path: 'test-results/season.png' });
-  await page.tap('#leaders'); await expect(page.locator('#ends')).toContainText('your time'); await page.screenshot({ path: 'test-results/ends.png' });
+  await expect(page.locator('#news b')).toHaveText('Season 1 ends in 5 days'); await expect(page.locator('#news span')).toHaveText('Fourteen Chars leads, 345,678');
+  await expect(page.locator('#tagline')).toBeHidden();
+  // This browser has no graphics card, so it shows a note that phones don't.
+  await page.addStyleTag({ content: '#slow{display:none!important}' });
+  await page.evaluate('longtail.step(1 / 60); longtail.render()'); await page.screenshot({ path: 'test-results/season.png' });
+  const box = id => page.locator(id).boundingBox(), news = await box('#news'), play = await box('#play');
+  expect(play.y - news.y - news.height).toBeGreaterThan(140);
+  await page.tap('#news'); await expect(page.locator('#ends')).toContainText('your time'); await page.screenshot({ path: 'test-results/ends.png' });
   expect(errors).toEqual([]);
 });
 
