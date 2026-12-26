@@ -124,7 +124,7 @@ async function boot() {
   function progress(state) {
     const won = quests.check(state); if (!won) return;
     for (const m of won.missions) { wins.missions.push(m.text); say('Mission done!', m.text); }
-    if (won.dragon) { wins.dragons.push(won.dragon.name); say('New dragon!', `${won.dragon.name} is waiting in Missions and dragons`); }
+    if (won.dragon) { wins.dragons.push(won.dragon.name); say('New dragon!', `${won.dragon.name} is waiting under Missions`); }
     sound.play('surge', .6, 1.3); buzz([20, 40, 20]);
   }
 
