@@ -29,7 +29,7 @@ async function boot() {
   const calm = matchMedia('(prefers-reduced-motion: reduce)').matches ? 1 : 0;
   const canvas = $('c'), surges = [...document.querySelectorAll('.surge')];
   const renderer = createRenderer(canvas, engine, calm), sound = createSound(engine, load('muted', 0) === 1);
-  const controls = createControls(canvas, surges, 1), board = createBoard();
+  const controls = createControls(canvas, surges, 1), board = createBoard({ onSeason: line => { $('season').textContent = line; } });
   engine.reset(7, { mode: MODE.title });
 
   let screen = 'title', paused = false, ready = false, lockedUntil = 0, clock = 0;

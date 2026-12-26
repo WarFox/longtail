@@ -70,6 +70,8 @@ From 18 December the game dresses for Christmas, and from 31 December to 3 Janua
 
 `npm run balance` flies four kinds of player, from a child to an ace, over 15 courses and prints how long each lasts. They see gems and thorns as they are drawn, react late and aim badly. The numbers to turn are at the top of `src/game.blood` and in `cruise`, `heat`, `pace` and `gap`. `pace` matters most: going faster isn't harder by itself, because the gaps stretch with speed.
 
+To end a season, set `SEASON_ENDS` in `wrangler.jsonc`. The title counts down to it for the last two weeks, and flights that take off later aren't ranked.
+
 If a change makes old scores unfair, raise `SEASON` in both `web/board.js` and `server/worker.js`. Boards and personal bests start again, and old runs stay in the database.
 
 ## Leaderboard

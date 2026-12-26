@@ -1,8 +1,9 @@
+import { seasonEnds, seasonLine } from './season.js';
 // The leaderboard panel. It only appears where the Worker's API answers, so the game still runs
 // as plain static files anywhere else.
 // Raise with SEASON in server/worker.js when a change to the rules makes old scores unfair.
 export const SEASON = 2;
-export function createBoard() {
+export function createBoard({ onSeason }) {
   const $ = id => document.getElementById(id);
   const mem = {}, store = { get(k) { try { return localStorage.getItem(k) ?? mem[k]; } catch { return mem[k]; } }, set(k, v) { mem[k] = v; try { localStorage.setItem(k, v); } catch {} } };
   const call = async (path, body = {}) => {
@@ -25,6 +26,7 @@ export function createBoard() {
       return li;
     }) : [Object.assign(document.createElement('li'), { className: 'none', textContent: tab === 'daily' ? "Nobody has flown today's course yet. Be the first." : 'No flights yet. Be the first.' })]));
     for (const t of TABS) $('tab-' + t).setAttribute('aria-pressed', t === tab);
+    $('ends').textContent = seasonEnds(data, Date.now());
     $('rank').textContent = rank ? `You're number ${rank.toLocaleString()} ${tab === 'daily' ? "on today's course" : 'of all time'}` : '';
   }
   const say = t => { $('note').textContent = t; };
@@ -44,7 +46,7 @@ export function createBoard() {
   const open = on => { $('board').hidden = !on; };
   $('leaders').onclick = async () => { $('lead').append($('board')); say(''); asking(false); open(true); $('lead').hidden = false; draw(); try { data = await call('board', { player }); draw(); } catch { say("Couldn't reach the leaderboard."); } };
   $('back').onclick = () => { $('lead').hidden = true; };
-  if (location.protocol.startsWith('http')) call('board', { player }).then(d => { data = d; live = true; $('leaders').hidden = false; draw(); }).catch(() => {});
+  if (location.protocol.startsWith('http')) call('board', { player }).then(d => { data = d; live = true; $('leaders').hidden = false; draw(); onSeason(seasonLine({ ...d, rows: d.endless.rows }, Date.now())); }).catch(() => {});
 
   return {
     // A resumed flight keeps the run id it took off with.

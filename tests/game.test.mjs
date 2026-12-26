@@ -3,6 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createEngine, MODE } from '../web/engine.js';
+import { seasonEnds, seasonLine, timeLeft } from '../web/season.js';
 import { PLAYERS, play, median } from './players.mjs';
 
 const engine = await createEngine(readFileSync(new URL('../longtail.wasm', import.meta.url)));
@@ -84,4 +85,14 @@ test('every world can be cleared on the first lap, the dark and the rocks includ
 test('seasons change the look and never the game', () => {
   const fly = season => { engine.festive(season); engine.reset(77, { daily: true }); for (let i = 0; i < 2400; i++) { step(i); if (i % 60 === 0) drawable(); } engine.festive(0); return engine.state(); };
   const plain = fly(0); assert.deepEqual(fly(1), plain); assert.deepEqual(fly(2), plain);
+});
+test('a season counts down, names its leader and then its winner', () => {
+  const ends = Date.parse('2027-01-01T00:00:00Z'), hour = 3600e3, rows = [{ name: 'Juniper', score: 345678 }], at = (left, r = rows) => seasonLine({ season: 2, ends, rows: r }, ends - left);
+  assert.equal(at(15 * 24 * hour), ''); assert.equal(seasonLine({ season: 2, ends: null, rows }, 0), '');
+  assert.equal(at(5.4 * 24 * hour), 'Season 2 ends in 5 days. Juniper leads with 345,678. Can you take the crown?');
+  assert.equal(at(5 * hour, [{ ...rows[0], me: true }]), 'Season 2 ends in 5 hours. You lead with 345,678.');
+  assert.equal(at(0), 'Season 2 is over. Juniper won with 345,678! Season 3 starts soon.');
+  assert.deepEqual([47.9 * hour, 90 * 60e3, 60e3, 1].map(timeLeft), ['47 hours', '90 minutes', '1 minute', '1 minute']);
+  assert.equal(seasonEnds({ season: 2, ends }, 0, 'UTC'), ''); assert.equal(seasonEnds({ season: 2, ends }, ends - hour, 'Europe/London'), 'Season 2 ends on Thursday 31 December at 23:59, your time');
+  assert.equal(seasonEnds({ season: 2, ends }, ends - hour, 'Asia/Kolkata'), 'Season 2 ends on Friday 1 January at 05:29, your time');
 });
