@@ -29,7 +29,12 @@ async function boot() {
   const calm = matchMedia('(prefers-reduced-motion: reduce)').matches ? 1 : 0;
   const canvas = $('c'), surges = [...document.querySelectorAll('.surge')];
   const renderer = createRenderer(canvas, engine, calm), sound = createSound(engine, load('muted', 0) === 1);
-  const controls = createControls(canvas, surges, 1), board = createBoard({ onSeason: line => { $('season').textContent = line; } });
+  const controls = createControls(canvas, surges, 1), board = createBoard({ onSeason: news => tell(news) });
+  // One piece of news at a time, in a slim strip under the logo, so the dragon's face stays clear.
+  function tell(news) {
+    $('news').replaceChildren(...(news ? [Object.assign(document.createElement('b'), { textContent: news[0] }), Object.assign(document.createElement('span'), { textContent: news[1] })] : []));
+  }
+  $('news').onclick = () => $('leaders').click();
   engine.reset(7, { mode: MODE.title });
 
   let screen = 'title', paused = false, ready = false, lockedUntil = 0, clock = 0;
