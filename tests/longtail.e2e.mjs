@@ -175,3 +175,13 @@ test('a flight that takes off after the season ends is not ranked', async ({ req
   const after = Date.parse('2027-01-01T00:00:00Z') + 1000, r = await post(request, 'score', { season: 2, player: randomUUID(), name: 'Late', score: 5, gems: 0, chain: 0, run: signed(Date.now() - after) });
   expect(r.status()).toBe(409); expect((await r.json()).error).toContain('is over');
 });
+
+test('without 3D graphics the page still shows the game, and shared links have a picture', async ({ page, request }) => {
+  await page.addInitScript("HTMLCanvasElement.prototype.getContext = () => null");
+  await page.route(/fonts\.(googleapis|gstatic)\.com/, r => r.abort());
+  const picture = page.waitForResponse('**/preview.jpg'); await page.goto('/', { waitUntil: 'domcontentloaded' });
+  await expect(page.locator('#fail')).toContainText('Longtail is a 3D game'); expect((await picture).ok()).toBe(true);
+  await page.screenshot({ path: 'test-results/no3d.png' });
+  const image = new URL(await page.locator('meta[property="og:image"]').getAttribute('content')), r = await request.get(image.pathname);
+  expect(r.headers()['content-type']).toBe('image/jpeg');
+});
