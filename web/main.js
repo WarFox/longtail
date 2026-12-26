@@ -82,7 +82,7 @@ async function boot() {
   function honour(last) {
     const [first, ...others] = last?.podium || []; if (!first) return;
     const wear = () => engine.crown(first.me ? 1 : 0); wear();
-    const flown = board.name() || load('best-' + last.season);
+    const flown = board.name() || load('best-' + (SEASON - 1));
     if (screen !== 'title' || load('honoured') === last.season) return;
     save('honoured', last.season); if (!flown) return;
     $('finale-title').textContent = first.me ? `You're the Season ${last.season} champion!` : `Season ${last.season} champion`;

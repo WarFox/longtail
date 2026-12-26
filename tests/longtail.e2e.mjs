@@ -175,8 +175,8 @@ test('equal scores go to the longer chain, then to whoever was first', async ({ 
 });
 
 const row = (name, score, chain, me = false) => ({ name, score, chain, me });
-const LAST = { season: 2, podium: [{ name: 'Juniper', score: 345678, chain: 409, me: false, crown: true }, { name: 'Otto', score: 123456, chain: 230, me: true }, { name: 'Sample Name', score: 78901, chain: 135, me: false }] };
-const boards = (page, rows, rank) => page.route('**/api/board', r => r.fulfill({ json: { daily: { rows: [], rank: null }, endless: { rows, rank }, season: 3, ends: null, last: LAST } }));
+const LAST = { season: 1, podium: [{ name: 'Juniper', score: 345678, chain: 409, me: false, crown: true }, { name: 'Otto', score: 123456, chain: 230, me: true }, { name: 'Sample Name', score: 78901, chain: 135, me: false }] };
+const boards = (page, rows, rank) => page.route('**/api/board', r => r.fulfill({ json: { daily: { rows: [], rank: null }, endless: { rows, rank }, season: 2, ends: null, last: LAST } }));
 
 test('the title says who took your place, and the board names last season\'s champion', async ({ page }) => {
   await page.addInitScript("localStorage.setItem('longtail-seen', '{\"season\":3,\"rank\":1}')");
@@ -184,7 +184,7 @@ test('the title says who took your place, and the board names last season\'s cha
   const errors = await open(page);
   await expect(page.locator('#news')).toHaveText('Juniper took your number 1 spot with 90,000. Win it back?');
   await page.screenshot({ path: 'test-results/news.png' });
-  await page.tap('#leaders'); await expect(page.locator('#champion')).toHaveText('Season 2 champion: Juniper, 345,678');
+  await page.tap('#leaders'); await expect(page.locator('#champion')).toHaveText('Season 1 champion: Juniper, 345,678');
   await expect(page.locator('#rows li').nth(1)).toContainText('70,000, chain 200');
   await page.screenshot({ path: 'test-results/board.png' });
   await page.tap('#back'); await expect(page.locator('#news')).toBeHidden();
@@ -228,14 +228,15 @@ test('the title counts down to the end of the season', async ({ page }) => {
 
 test('a flight that takes off after the season ends is not ranked', async ({ request }) => {
   const after = Date.parse('2099-01-01T00:00:00Z') + 1000, r = await post(request, 'score', { season: 3, player: randomUUID(), name: 'Late', score: 5, gems: 0, chain: 0, run: signed(Date.now() - after) });
-  expect(r.status()).toBe(409); expect((await r.json()).error).toContain('is over');
+  expect(r.status()).toBe(409); expect((await r.json()).error).toContain('Season 2 is over');
+  expect((await (await post(request, 'board', {})).json()).season).toBe(2);
 });
 
 test('a new season opens by honouring the last champion, once', async ({ page }) => {
   await page.addInitScript("localStorage.setItem('longtail-best-2', '123456')");
   await boards(page, [{ ...row('Juniper', 5000, 20), crown: true }, row('Otto', 900, 9, true)], 2);
   const errors = await open(page);
-  await expect(page.locator('#finale-name')).toHaveText('Juniper'); await expect(page.locator('#finale-title')).toHaveText('Season 2 champion');
+  await expect(page.locator('#finale-name')).toHaveText('Juniper'); await expect(page.locator('#finale-title')).toHaveText('Season 1 champion');
   await expect(page.locator('#finale-next')).toContainText('2. Otto, 123,456'); await expect(page.locator('#title')).toBeHidden();
   await page.evaluate('for (let i = 0; i < 60; i++) longtail.step(1 / 60); longtail.render()'); await page.screenshot({ path: 'test-results/finale.png' });
   await page.tap('#finale-go'); await expect(page.locator('#title')).toBeVisible();
@@ -245,10 +246,10 @@ test('a new season opens by honouring the last champion, once', async ({ page })
 });
 
 test('the champion is told so, and a newcomer is not interrupted', async ({ page }) => {
-  await page.route('**/api/board', r => r.fulfill({ json: { daily: { rows: [], rank: null }, endless: { rows: [], rank: null }, season: 3, ends: null, last: { ...LAST, podium: [{ ...LAST.podium[0], me: true }] } } }));
+  await page.route('**/api/board', r => r.fulfill({ json: { daily: { rows: [], rank: null }, endless: { rows: [], rank: null }, season: 2, ends: null, last: { ...LAST, podium: [{ ...LAST.podium[0], me: true }] } } }));
   const errors = await open(page); await expect(page.locator('#leaders')).toBeVisible(); await expect(page.locator('#finale')).toBeHidden();
   await page.evaluate("localStorage.clear(); localStorage.setItem('longtail-best-2', '345678')"); await page.reload({ waitUntil: 'domcontentloaded' });
-  await expect(page.locator('#finale-title')).toHaveText("You're the Season 2 champion!", { timeout: 60000 }); await expect(page.locator('#finale-note')).toContainText('Your dragon wears the crown');
+  await expect(page.locator('#finale-title')).toHaveText("You're the Season 1 champion!", { timeout: 60000 }); await expect(page.locator('#finale-note')).toContainText('Your dragon wears the crown');
   expect(errors).toEqual([]);
 });
 

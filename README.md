@@ -82,7 +82,7 @@ To end a season, set `SEASON_ENDS` in `wrangler.jsonc`. The title counts down to
 
 The new season opens with a ceremony for last season's top three, once for each returning player. The winner has a crown beside their name, and on their dragon, until the season after. Clear `SEASON_ENDS` when you raise `SEASON`.
 
-If a change makes old scores unfair, raise `SEASON` in both `web/board.js` and `server/worker.js`. Boards and personal bests start again, and old runs stay in the database.
+The number players see is one less than `SEASON`, because the first was the game's opening hour. If a change makes old scores unfair, raise `SEASON` in both `web/board.js` and `server/worker.js`. Boards and personal bests start again, and old runs stay in the database.
 
 ## Leaderboard
 
