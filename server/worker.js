@@ -1,3 +1,4 @@
+import { tooFast } from './limits.js';
 // Longtail's leaderboard. The page itself is served from web/ as static assets.
 //   POST /api/run    -> { run }          a signed start time, taken when a flight begins
 //   POST /api/score  { run, player, name, score, gems, chain, day, season } -> board
@@ -72,9 +73,7 @@ async function api(req, env, path) {
   if (endOf(env) && t >= endOf(env)) return bad(`Season ${SHOWN} is over, so this flight isn't ranked. The next season starts soon.`, 409);
   const day = b.day ?? null;
   if (day !== null && day !== dayOf(+t)) return bad("That daily flight is over. Today's is a new course.", 409);
-  // No flight can earn faster than this. `npm run balance` prints the best rate the test players reach.
-  const s = ms / 1000;
-  if (b.score > 2000 + s * 5000 || b.gems > 10 + s * 8 || b.chain > 40 + s * 20) return bad("That score came in faster than a dragon can fly, so it wasn't saved.", 403);
+  if (tooFast(b, ms / 1000)) return bad("That score came in faster than a dragon can fly, so it wasn't saved.", 403);
   await env.DB.batch([
     env.DB.prepare('INSERT OR IGNORE INTO runs (id, player, name, score, gems, chain, at, daily, season) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)').bind(id, player, name, b.score, b.gems, b.chain, Date.now(), day, SEASON),
     env.DB.prepare('UPDATE runs SET name = ? WHERE player = ?').bind(name, player)]);

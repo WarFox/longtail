@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createEngine, MODE } from '../web/engine.js';
 import { seasonEnds, seasonNews, timeLeft } from '../web/season.js';
+import { limit } from '../server/limits.js';
 import { PLAYERS, play, median } from './players.mjs';
 
 const engine = await createEngine(readFileSync(new URL('../longtail.wasm', import.meta.url)));
@@ -25,11 +26,19 @@ test('the difficulty suits people: beginners get a go, good players get a fight,
   const ok = t.child > 25 && t.casual > 50 && t.casual < 130 && t.good > t.casual * 1.5 && t.good < 360 && t.ace > t.good && t.ace < 890;
   assert.ok(ok, JSON.stringify(t));
 });
-test('honest flights stay well inside the leaderboard limits', () => {
-  // server/worker.js allows 2000 + 5000/s points, 10 + 8/s gems and 40 + 20/s chain.
-  for (const seed of [6, 7]) for (const minutes of [.25, 1, 4]) for (const r of [fly(seed, 1, minutes), play(engine, PLAYERS.ace, seed, minutes)]) {
-    assert.ok(r.score < (2000 + r.seconds * 5000) * .85 && r.gems < (10 + r.seconds * 8) * .95 && r.chain < (40 + r.seconds * 20) * .85, JSON.stringify(r));
+test('honest flights stay well inside the leaderboard limits, however long they last', () => {
+  let longest = 0;
+  for (const seed of [6, 9, 30]) {
+    engine.reset(seed);
+    for (let i = 1; i <= 20 * 3600; i++) {
+      step(i); if (i % 300) continue;
+      const run = engine.state(), seconds = i * DT; longest = Math.max(longest, run.score);
+      for (const k of ['score', 'gems', 'chain']) assert.ok(run[k] < limit(k, seconds) * .7, `seed ${seed} at ${seconds}s: ${k} ${run[k]}`);
+      if (run.mode === MODE.over) break;
+    }
   }
+  // Short flights stay under limits that long ones break, so make sure a long one was flown.
+  assert.ok(longest > 2e6, String(longest));
 });
 test('every world ends with a serpent that can be beaten', () => {
   engine.reset(3); let boss = 0, slain = 0;
