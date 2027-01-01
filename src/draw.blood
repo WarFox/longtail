@@ -14,6 +14,23 @@ const PALETTE: [u32; 50] = [
     0x7a1650, 0xffa53c, 0xffe07a, 0xe42a2c, 0xff8414, 0x8a1f66, 0xc63a34, 0xffc82a, 0xff4a30, 0xa02a4c,
     0x050a38, 0x2468a8, 0xd0ecff, 0x1a48b0, 0x10b894, 0x6030c0, 0x0a2c78, 0x30ffcc, 0xff5ae4, 0x0f8f88,
 ]
+/// Dragons: four colours from head to tail, then the wing and its edge. The last one is a rainbow.
+pub const SKIN_COUNT: u32 = 8
+const SKINS: [f32; 126] = [
+    1.0, 0.16, 0.2, 1.0, 0.1, 0.62, 0.32, 0.2, 1.0, 0.05, 0.85, 1.0, 1.0, 0.3, 0.12, 1.0, 0.78, 0.18,
+    0.05, 0.62, 0.22, 0.32, 0.9, 0.1, 0.02, 0.5, 0.42, 0.65, 1.0, 0.35, 0.02, 0.42, 0.2, 0.85, 1.0, 0.2,
+    0.45, 0.8, 1.0, 0.15, 0.5, 1.0, 0.08, 0.2, 0.9, 0.8, 1.0, 1.0, 0.12, 0.42, 1.0, 0.85, 1.0, 1.0,
+    0.1, 0.015, 0.02, 0.5, 0.03, 0.02, 1.0, 0.22, 0.02, 1.0, 0.8, 0.1, 0.14, 0.02, 0.03, 1.0, 0.3, 0.02,
+    1.0, 0.3, 0.62, 1.0, 0.66, 0.82, 0.35, 0.78, 1.0, 1.0, 0.95, 1.0, 1.0, 0.45, 0.75, 0.6, 0.95, 1.0,
+    0.04, 0.04, 0.16, 0.12, 0.05, 0.42, 0.4, 0.1, 0.95, 0.95, 0.35, 1.0, 0.07, 0.04, 0.26, 0.8, 0.3, 1.0,
+    1.0, 0.66, 0.1, 1.0, 0.48, 0.03, 0.85, 0.3, 0.02, 1.0, 0.92, 0.5, 0.85, 0.34, 0.02, 1.0, 0.9, 0.35,
+]
+fn dye(g: Game, k: u64) -> V3 {
+    let at = (g.skin % 7).to_u64() * 18 + k * 3
+    v3(SKINS[at], SKINS[at + 1], SKINS[at + 2])
+}
+fn rainbow(g: Game) -> bool { g.skin % SKIN_COUNT == 7 }
+
 /// Sun direction (x, y) and star strength per biome.
 const SUNS: [f32; 15] = [0.42, 0.42, 0.0, -0.3, 0.62, 0.0, 0.18, 0.13, 0.25, -0.22, 0.09, 0.1, 0.3, 0.36, 1.0]
 
@@ -209,11 +226,44 @@ fn heavens(g: Game, mut o: [f32], mut c: [u32]) {
 }
 
 fn course(g: Game, mut o: [f32], mut c: [u32]) {
+    // Gems a comet will drop stay hidden until it has flown past them.
+    let dropped: f32 = 1000000000.0
     for i in 0..NENT {
         let e = g.ents[i]
-        if e.kind == E_NONE { continue }
+        if e.kind == E_COMET && e.z > g.dist { dropped = minf(dropped, g.dist + comet_ahead(e.z - g.dist)) }
+    }
+    for i in 0..NENT {
+        let e = g.ents[i]
+        if e.kind == E_NONE || (e.used == 2 && e.kind == E_GEM && e.z > dropped) { continue }
         let zr = g.dist - e.z
+        if e.kind == E_COMET {
+            let d = 0.0 - zr
+            let a = comet_ahead(d)
+            let grow = sat((g.dist + a - e.r) / 25.0)
+            if d > 0.0 && grow > 0.0 { inst(mut o, mut c, M_GEM, v3(ent_x(e, d), ent_y(e, d), 0.0 - a), 2.9 * back_out(grow) * (1.0 + 0.15 * g.beat), g.t * 6.0, 0.4, g.t * 3.0, 0.0, v3(1.0, 0.6, 0.08), 3.4) }
+            continue
+        }
+        if e.kind == E_WHALE {
+            let d = 0.0 - zr
+            let k = whale_leap(d)
+            if k > 0.0 && k < 1.0 {
+                // It faces the way it is going: up, over and down.
+                let y = 15.5 * sint(k * 0.5) - 4.5
+                inst(mut o, mut c, M_WHALE, v3(whale_x(e, d), y, zr), 2.9, e.x * -1.5708, 1.1 * cost(k * 0.5), 0.0, g.t * 3.0, paint(g.biome, 6).lerp(v3(0.3, 0.75, 1.0), 0.6), 0.35)
+            }
+            continue
+        }
         if zr < -178.0 { continue }
+        if e.kind == E_FIRE || e.kind == E_BUBBLE || e.kind == E_MAGNET {
+            let tint = if e.kind == E_FIRE { v3(1.0, 0.28, 0.03) } else { if e.kind == E_BUBBLE { v3(0.1, 0.85, 1.0) } else { v3(1.0, 0.12, 0.6) } }
+            let s = back_out((178.0 + zr) / 28.0) * (1.0 + 0.1 * g.beat)
+            let y = e.y + 0.3 * sint(g.t * 0.5 + e.phase)
+            let icon = if e.kind == E_FIRE { M_ROCK } else { if e.kind == E_BUBBLE { M_JELLY } else { M_GEM } }
+            inst(mut o, mut c, M_RING, v3(e.x, y, zr), 0.85 * s, g.t * 1.2, 0.0, 0.0, 0.0, tint, 2.2)
+            inst(mut o, mut c, M_RING, v3(e.x, y, zr), 0.85 * s, g.t * 1.2 + 1.5708, 0.0, 0.0, 0.0, tint, 2.2)
+            inst(mut o, mut c, icon, v3(e.x, y, zr), (if e.kind == E_MAGNET { 1.5 } else { 1.0 }) * s, g.t * 2.0, 0.2, 0.0, g.t * 2.6, tint, 2.4)
+            continue
+        }
         let x = ent_x(e, e.z - g.dist)
         let inn = back_out((178.0 + zr) / 28.0)
         if e.kind == E_GEM {
@@ -315,7 +365,7 @@ fn spine(g: Game, s: f32) -> V3 {
 /// Body colour along the length; a surge turns it into a running rainbow.
 fn hide_col(g: Game, s: f32) -> V3 {
     let k = s / 14.0
-    let calm = v3(1.0, 0.16, 0.2).lerp(v3(1.0, 0.1, 0.62), sat(k * 2.4)).lerp(v3(0.32, 0.2, 1.0), sat(k * 2.0 - 0.7)).lerp(v3(0.05, 0.85, 1.0), sat(k * 2.4 - 1.6))
+    let calm = if rainbow(g) { hue(s * 0.07 - g.t * 0.12) } else { dye(g, 0).lerp(dye(g, 1), sat(k * 2.4)).lerp(dye(g, 2), sat(k * 2.0 - 0.7)).lerp(dye(g, 3), sat(k * 2.4 - 1.6)) }
     calm.lerp(hue(s * 0.09 - g.t * 0.9), g.boost)
 }
 
@@ -330,12 +380,21 @@ fn dragon(g: Game, mut o: [f32], mut c: [u32], mut ib: [f32], mut n: u64) {
     let len = 3.0 + 11.0 * g.tail_vis
     let bump = 1.0 + 0.04 * g.beat
     inst(mut ib, mut c, M_HEAD, v3(g.px, g.py, -0.35), 1.12 * bump, clampf(g.vx * -0.03, -0.6, 0.6), g.pitch, roll, 0.0, hide_col(g, 0.0), hot * 0.5)
-    if g.festive > 0 {
+    if g.crown > 0 {
+        inst(mut ib, mut c, M_CROWN, v3(g.px, g.py, -0.35), 1.12 * bump, clampf(g.vx * -0.03, -0.6, 0.6), g.pitch, roll, 0.0, v3(1.0, 0.62, 0.04), 1.1)
+    } else { if g.festive > 0 {
         let hat = if g.festive == CHRISTMAS { M_SANTA } else { M_PARTY }
         let felt = if g.festive == CHRISTMAS { v3(0.95, 0.03, 0.05) } else { hue(g.t * 0.2) }
         inst(mut ib, mut c, hat, v3(g.px, g.py, -0.35), 1.12 * bump, clampf(g.vx * -0.03, -0.6, 0.6), g.pitch, roll, 0.0, felt, 0.5)
-    }
+    } }
 
+    if g.shield > 0 {
+        // A bubble, drawn as three hoops tumbling round the head.
+        for i in 0..3 {
+            let a = g.t * 1.6 + i.to_f32() * 1.047
+            inst(mut ib, mut c, M_RING, v3(g.px, g.py, -0.2), 0.78 + 0.03 * g.beat, a, 0.6 * sint(g.t * 0.3 + i.to_f32() * 0.33), 0.0, 0.0, v3(0.1, 0.8, 1.0), 1.6)
+        }
+    }
     let rings: u64 = 60
     let sides: u64 = 10
     for i in 0..rings {
@@ -428,8 +487,8 @@ fn wing_p(g: Game, q: f32, roll: f32, rib: f32, chord: f32) -> V3 {
     v3(root.x + flat.x, root.y + flat.y - 0.12 * chord, 1.0 + lead + depth * chord)
 }
 fn wings(g: Game, mut o: [f32], mut n: u64, roll: f32, hot: f32) {
-    let warm = v3(1.0, 0.3, 0.12).lerp(hue(g.t * 0.9), g.boost)
-    let edge = v3(1.0, 0.78, 0.18).lerp(hue(g.t * 0.9 + 0.3), g.boost)
+    let warm = (if rainbow(g) { hue(g.t * 0.12) } else { dye(g, 4) }).lerp(hue(g.t * 0.9), g.boost)
+    let edge = (if rainbow(g) { hue(g.t * 0.12 + 0.35) } else { dye(g, 5) }).lerp(hue(g.t * 0.9 + 0.3), g.boost)
     for w in 0..2 {
         let q = if w == 0 { 1.0 } else { -1.0 }
         for i in 0..7 {

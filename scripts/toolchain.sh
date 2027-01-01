@@ -4,8 +4,8 @@
 # To move to a new Blood: change the version, take its hash from the release's SHA256SUMS.txt, then
 # run the tests.
 set -eu
-BLOOD=0.0.22
-BLOOD_SHA=f2189452575967f00d754e8a9c67dc6a915f9d8e8110b65514dcf52547e20b7b
+BLOOD=0.0.23
+BLOOD_SHA=22bc7b4896607dfc0d69dab91db54416b94367b81646e77d12054f682866ec9a
 dir=${1:-.toolchain}
 [ "$(cat "$dir/installed" 2>/dev/null || true)" = "$BLOOD_SHA" ] && exit 0
 rm -rf "$dir"; mkdir -p "$dir/blood"
