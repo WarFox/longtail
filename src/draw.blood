@@ -374,7 +374,7 @@ fn turn(a: f32, x: f32, y: f32) -> V3 { v3(x * cosr(a) - y * sinr(a), x * sinr(a
 fn dragon(g: Game, mut o: [f32], mut c: [u32], mut ib: [f32], mut n: u64) {
     if g.state == OVER { return }
     // Blink while a hit is still fresh.
-    if g.inv > 0.0 && g.hurt <= 0.0 && g.state == PLAY && g.state_t > 1.6 && fract(g.t * 7.0) < 0.35 { return }
+    if g.inv > 0.0 && g.surge <= 0.0 && g.hurt <= 0.0 && g.state == PLAY && g.state_t > 1.6 && fract(g.t * 7.0) < 0.35 { return }
     let roll = g.roll + 6.2831853 * smooth(0.0, 1.0, g.spin)
     let hot = 0.25 + 1.0 * g.boost + 0.9 * g.flash
     let len = 3.0 + 11.0 * g.tail_vis
