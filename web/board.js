@@ -3,7 +3,7 @@
 import { overtaken } from './rivals.js';
 import { seasonEnds, seasonNews } from './season.js';
 // Raise with SEASON in server/worker.js when a change to the rules makes old scores unfair.
-export const SEASON = 3;
+export const SEASON = 4;
 const SITE = 'https://longtail.warfox.workers.dev/';
 export function createBoard({ load, save, onNews, onSeason, onLast }) {
   const $ = id => document.getElementById(id);
@@ -34,7 +34,8 @@ export function createBoard({ load, save, onNews, onSeason, onLast }) {
     $('rank').textContent = rank ? `You're number ${rank.toLocaleString()} ${tab === 'daily' ? "on today's course" : 'this season'}` : '';
     const won = data.last?.podium[0];
     $('champion').textContent = tab === 'endless' && won ? `Season ${data.last.season} champion: ${won.name}, ${won.score.toLocaleString()}` : '';
-    $('ends').textContent = seasonEnds(data, Date.now());
+    $('daily-rule').hidden = tab !== 'daily';
+    $('ends').textContent = tab === 'daily' ? '' : seasonEnds(data, Date.now());
   }
   // Your place is remembered, so next time you can be told who has taken it.
   const remember = () => { if (data.endless.rank) save('seen', { season: SEASON, rank: data.endless.rank }); };
