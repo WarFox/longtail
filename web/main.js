@@ -67,7 +67,7 @@ async function boot() {
     $('play').disabled = false; $('play').textContent = saved ? `Carry on from ${Math.floor(saved.score).toLocaleString()}` : 'Fly';
     show('fresh', saved); show('daily', !saved);
     const d = load('daily'), done = d?.day === today() && d.season === SEASON;
-    $('daily-note').textContent = `${dayName(today())}, ${done ? `your best ${d.score.toLocaleString()}` : 'same course for everyone'}`;
+    $('daily-note').textContent = done ? `Best today ${d.score.toLocaleString()}. Not for the season` : 'Today only, not for the season';
   }
 
   // ── rivals ──
@@ -178,11 +178,13 @@ async function boot() {
     setTimeout(() => {
       if (screen !== 'over') return;
       show('hud', false); show('pause', false);
-      $('verdict').textContent = (flown === null ? '' : `Daily flight, ${dayName(flown)}. `) + (top ? 'New best flight' : 'Your tail ran out');
+      $('verdict').textContent = (flown === null ? '' : 'Daily flight. ') + (top ? 'New best flight' : 'Your tail ran out');
       for (const [id, n] of [['fs', score], ['fb', mark], ['fg', gems], ['fc', chain]]) $(id).textContent = n.toLocaleString();
       const { missions, dragons } = wins;
       $('earned').replaceChildren(...[missions.length > 1 ? `${missions.length} missions done` : missions.length && `Mission done: ${missions[0]}`, ...dragons.map(d => `New dragon: ${d}`)].filter(Boolean).map(t => Object.assign(document.createElement('div'), { textContent: t })));
-      sharing = { score, day: flown }; $('share').textContent = 'Challenge a friend';
+      sharing = { score, day: flown }; $('share').textContent = flown === null ? 'Challenge a friend' : 'Share your daily score'; $('share').className = flown === null ? '' : 'go alt';
+      // Under the score for a daily flight, where it's seen without scrolling.
+      if (flown === null) $('over').append($('share')); else $('slot').before($('share'));
       show('over', true); $('over').scrollTop = 0;
       board.ended({ score, gems, chain, day: flown });
     }, 1100);
@@ -190,7 +192,7 @@ async function boot() {
   let sharing = null;
   async function share() {
     const { score, day } = sharing, url = challengeUrl(board.site(), { name: board.name() || 'A friend', score, day });
-    const text = `I scored ${score.toLocaleString()} on ${day === null ? 'Longtail' : "today's Longtail daily flight"}. Can you beat it?`;
+    const text = day === null ? `I scored ${score.toLocaleString()} on Longtail. Can you beat it?` : `Longtail daily, ${dayName(day)}: ${score.toLocaleString()}. Same course for everyone, today only. Beat me!`;
     try {
       if (navigator.share) await navigator.share({ title: 'Longtail', text, url });
       else { await navigator.clipboard.writeText(`${text} ${url}`); $('share').textContent = 'Link copied'; }
