@@ -79,12 +79,13 @@ test('the steering slider changes the controls and is remembered', async ({ page
 test('a reload in mid-flight offers to carry on, and a finished flight does not', async ({ page }) => {
   const errors = await open(page);
   await page.tap('#play');
-  const before = await page.evaluate('(() => { let s; for (let i = 0; i < 1500; i++) s = longtail.step(1 / 60, 1); return s; })()');
+  // A flight is saved once a second, so nothing older than that may be lost.
+  const before = await page.evaluate('(() => { let s; for (let i = 0; i < 1500; i++) { const now = longtail.step(1 / 60, 1); if (i === 1430) s = now; } return s; })()');
   await page.reload({ waitUntil: 'domcontentloaded' }); await page.waitForFunction('window.longtail'); await page.evaluate('longtail.manual = true');
   await expect(page.locator('#play')).toContainText('Carry on from', { timeout: 60000 });
   await page.tap('#play');
   const after = await page.evaluate('longtail.step(1 / 60, 1)');
-  expect(after.score).toBeGreaterThan(before.score * .9); expect(after.gems).toBeGreaterThan(before.gems * .8);
+  expect(after.score).toBeGreaterThanOrEqual(before.score); expect(after.gems).toBeGreaterThanOrEqual(before.gems);
   await crash(page);
   await page.reload({ waitUntil: 'domcontentloaded' });
   await expect(page.locator('#play')).toHaveText('Fly', { timeout: 60000 });
