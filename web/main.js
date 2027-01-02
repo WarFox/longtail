@@ -235,6 +235,7 @@ async function boot() {
   if (matchMedia('(pointer:fine)').matches) $('how').textContent = 'Move the mouse or use the arrow keys. Space to surge.';
 
   // ── what the game tells us ──
+  let huntedAt = -9;
   const buzz = p => navigator.vibrate?.(p);
   const REACT = {
     gem: v => sound.gem(v),
@@ -249,11 +250,13 @@ async function boot() {
     gold: v => { sound.gem(v); sound.play('hoop', .5, 1.5); buzz(15); pop(season === CHRISTMAS ? 'A present!' : 'Gold!'); },
     boss: () => { sound.play('hit', .7, .6); buzz([40, 60, 40]); pop('Thorn serpent!', 'Dodge its body, then smash its face'); fighting = true; sound.mix(groove(), .3); },
     ram: () => { sound.play('ready', 1, .75); pop('Ram it!', 'Fly into the gold target'); },
-    slain: v => { sound.play('smash', 1, .7); sound.play('surge'); buzz([60, 40, 120]); pop('Serpent smashed!', `+${v.toLocaleString()} and a full surge`); fighting = false; sound.mix(groove(), .3); },
+    slain: (v, state) => { sound.play('smash', 1, .7); sound.play('surge'); buzz([60, 40, 120]); pop('Serpent smashed!', `+${v.toLocaleString()} and ${state.meter >= 1 ? 'a full surge' : 'some surge'}`); fighting = false; sound.mix(groove(), .3); },
     power: v => { const p = POWERS[POWER[v]]; sound.play('ready', 1, 1.2); sound.play('hoop', .6, .8); buzz(25); pop(p.name + '!', p.hint); },
     saved: () => { sound.play('smash', .9, 1.3); sound.knock(); buzz(40); pop('Bubble burst!', 'It saved your tail'); },
     moment: v => { sound.play('surge', .7, v === 2 ? .7 : 1.15); buzz(20); pop(...MOMENTS[MOMENT[v]]); },
     comet: v => { sound.play('surge'); sound.play('hoop', .8, 1.5); buzz([30, 30, 60]); pop('Comet caught!', `+${v.toLocaleString()} and fire breath`); },
+    // Only the first of a hunt is announced.
+    hunt: () => { sound.play('near', 1, .6); buzz(30); if (clock - huntedAt > 5) pop('Thorn hunter!', 'Grab a gem to shake it off'); huntedAt = clock; },
     over: (v, state) => { sound.play('over'); buzz(150); ended(state); },
   };
   let shownPowers = '';

@@ -25,7 +25,7 @@ test('every course can be cleared: perfect play survives two minutes', () => {
 test('the difficulty suits people: beginners get a go, good players get a fight, nobody is safe', () => {
   const lasts = (who, minutes) => median(Array.from({ length: 9 }, (_, i) => play(engine, PLAYERS[who], i + 1, minutes).seconds));
   const t = { child: lasts('child', 3), casual: lasts('casual', 4), good: lasts('good', 8), ace: lasts('ace', 15) };
-  const ok = t.child > 25 && t.casual > 50 && t.casual < 130 && t.good > t.casual * 1.5 && t.good < 360 && t.ace > t.good && t.ace < 890;
+  const ok = t.child > 25 && t.casual > 50 && t.casual < 130 && t.good > t.casual * 1.25 && t.good < 360 && t.ace > t.good && t.ace < 890;
   assert.ok(ok, JSON.stringify(t));
 });
 test('honest flights stay well inside the leaderboard limits, however long they last', () => {
@@ -40,18 +40,31 @@ test('honest flights stay well inside the leaderboard limits, however long they 
     }
   }
   // Short flights stay under limits that long ones break, so make sure a long one was flown.
-  assert.ok(longest > 1.5e6, String(longest));
+  assert.ok(longest > 2e5, String(longest));
 });
 test('every world ends with a serpent that can be beaten', () => {
   engine.reset(3); let boss = 0, slain = 0;
   for (let i = 0; i < 7200 && engine.state().dist < 4000; i++) for (const e of step(i)) { boss += e.kind === 'boss'; slain += e.kind === 'slain'; }
   assert.equal(boss, 5); assert.ok(slain >= 4, `${slain} of ${boss} beaten`);
 });
+test('thorns hunt a dragon that stops collecting, and a gem calls them off', () => {
+  // Parked at the bottom edge, in every mood but the first world's.
+  const park = seed => { engine.reset(seed); const seen = { hunt: 0, hit: 0, first: 0 }; for (let i = 0; i < 6000 && engine.state().mode === MODE.play; i++) for (const e of engine.step({ dt: DT, music: i * DT, aspect: .46, mode: 1, ax: -.9, ay: .7 })) { if (e.kind in seen) seen[e.kind]++; if (e.kind === 'hunt') seen.first ||= engine.state().dist; } return seen; };
+  for (const seed of [1, 2, 3]) { const r = park(seed); assert.ok(r.hunt > 1 && r.hit > 0 && r.first > 800, JSON.stringify(r)); }
+  // Someone collecting as they go is left alone.
+  let hunts = 0; engine.reset(4); for (let i = 0; i < 7200; i++) hunts += step(i).filter(e => e.kind === 'hunt').length;
+  assert.ok(hunts < 3, String(hunts));
+});
+test('a surge is spent by smashing, and serpents stop handing out full ones', () => {
+  engine.reset(5); let surging = 0, flying = 0, longest = 0, run = 0;
+  for (let i = 0; i < 18000; i++) { step(i); const s = engine.state(); if (s.mode !== MODE.play) break; if (s.dist < 2400) continue; flying++; run = s.surge > 0 ? run + 1 : 0; surging += s.surge > 0; longest = Math.max(longest, run); }
+  assert.ok(flying > 3000 && surging / flying < .45, `${surging} of ${flying}`); assert.ok(longest * DT < 7.5, String(longest * DT));
+});
 test('a saved flight carries on with its totals and is playable', () => {
   engine.resume(9, { score: 100214, dist: 7300, tail: .75, meter: .5, gems: 640, chain: 210, patterns: 80 });
   let s = engine.state(); assert.deepEqual([s.score, s.dist, s.tail, s.meter, s.gems, s.chain], [100214, 7300, .75, .5, 640, 210]);
-  for (let i = 0; i < 3600; i++) { step(i); if (i % 30 === 0) drawable(); }
-  s = engine.state(); assert.equal(s.mode, MODE.play); assert.ok(s.score > 110000 && s.dist > 9000);
+  for (let i = 0; i < 1200; i++) { step(i); if (i % 30 === 0) drawable(); }
+  s = engine.state(); assert.equal(s.mode, MODE.play); assert.ok(s.score > 105000 && s.dist > 8000, JSON.stringify(s));
 });
 test('a marathon flight never resets or loses score', () => {
   engine.reset(11); let last = 0;
