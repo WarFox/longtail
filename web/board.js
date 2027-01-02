@@ -3,7 +3,7 @@
 import { overtaken } from './rivals.js';
 import { seasonEnds, seasonNews } from './season.js';
 // Raise with SEASON in server/worker.js when a change to the rules makes old scores unfair.
-export const SEASON = 3;
+export const SEASON = 4;
 const SITE = 'https://longtail.warfox.workers.dev/';
 export function createBoard({ load, save, onNews, onSeason, onLast }) {
   const $ = id => document.getElementById(id);

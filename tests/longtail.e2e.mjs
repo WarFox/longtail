@@ -1,6 +1,7 @@
 // The real page and Worker, run locally by `wrangler dev`.
 import { test, expect } from '@playwright/test';
 import { createHmac, randomUUID } from 'node:crypto';
+import { SEASON } from '../web/board.js';
 
 // A run id as the Worker signs it, for a flight that began `age` ms ago.
 const signed = age => { const t = `${Date.now() - age}.${randomUUID()}`; return `${t}.${createHmac('sha256', 'local-only').update(t).digest('hex')}`; };
@@ -148,14 +149,14 @@ test('a finished flight reaches the leaderboard', async ({ page }) => {
 });
 
 test('the server refuses forged, impossible and rude entries', async ({ request }) => {
-  const player = randomUUID(), entry = { season: 3, player, name: 'Tester', score: 900, gems: 3, chain: 3 };
+  const player = randomUUID(), entry = { season: SEASON, player, name: 'Tester', score: 900, gems: 3, chain: 3 };
   const status = async over => (await post(request, 'score', { ...entry, ...over })).status();
   const { run } = await (await post(request, 'run', {})).json();
   expect(await status({ run, score: 999999 })).toBe(403);
   expect(await status({ run: `${Date.now() - 9e5}.x.${'a'.repeat(64)}` })).toBe(403);
   expect(await status({ run: signed(3 * 3600e3) })).toBe(403);
   expect(await status({ run: signed(60e3), name: 'sh1thead' })).toBe(400);
-  expect(await status({ run: signed(60e3), season: 2 })).toBe(409);
+  expect(await status({ run: signed(60e3), season: SEASON - 1 })).toBe(409);
   expect((await request.post('/api/run', { headers: { origin: 'https://evil.example' } })).status()).toBe(403);
   const once = signed(60e3);
   expect(await status({ run: once, score: 5000 })).toBe(200);
@@ -170,7 +171,7 @@ test('the server refuses forged, impossible and rude entries', async ({ request 
 
 test('equal scores go to the longer chain, then to whoever was first', async ({ request }) => {
   // Higher every ten seconds, so rows left by earlier local runs never crowd these off the board.
-  const score = Math.floor(Date.now() / 1e4) - 1.79e8, fly = async (name, chain, player = randomUUID()) => (await post(request, 'score', { season: 3, player, name, score, gems: 3, chain, run: signed(6900e3) })).json();
+  const score = Math.floor(Date.now() / 1e4) - 1.79e8, fly = async (name, chain, player = randomUUID()) => (await post(request, 'score', { season: SEASON, player, name, score, gems: 3, chain, run: signed(6900e3) })).json();
   await fly('Short', 10); await fly('Later', 20); const { endless } = await fly('Longest', 30); const last = await fly('Last', 20);
   const names = last.endless.rows.filter(r => r.score === score).map(r => r.name);
   expect(names).toEqual(['Longest', 'Later', 'Last', 'Short']); expect(endless.rows.find(r => r.me).name).toBe('Longest');
@@ -185,7 +186,7 @@ const LAST = { season: 1, podium: [{ name: 'Juniper', score: 345678, chain: 409,
 const boards = (page, rows, rank) => page.route('**/api/board', r => r.fulfill({ json: { daily: { rows: [], rank: null }, endless: { rows, rank }, season: 2, ends: null, last: LAST } }));
 
 test('the title says who took your place, and the board names last season\'s champion', async ({ page }) => {
-  await page.addInitScript("localStorage.setItem('longtail-seen', '{\"season\":3,\"rank\":1}')");
+  await page.addInitScript(`localStorage.setItem('longtail-seen', '{"season":${SEASON},"rank":1}')`);
   await boards(page, [row('Juniper', 90000, 300), row('Otto', 70000, 200, true), row('Pearl', 70000, 90)], 2);
   const errors = await open(page);
   await expect(page.locator('#news')).toHaveText('Juniper took your number 1 spot90,000. Win it back?');
@@ -241,13 +242,13 @@ test('the title counts down to the end of the season and keeps the dragon\'s fac
 });
 
 test('a flight that takes off after the season ends is not ranked', async ({ request }) => {
-  const after = Date.parse('2099-01-01T00:00:00Z') + 1000, r = await post(request, 'score', { season: 3, player: randomUUID(), name: 'Late', score: 5, gems: 0, chain: 0, run: signed(Date.now() - after) });
-  expect(r.status()).toBe(409); expect((await r.json()).error).toContain('Season 2 is over');
-  expect((await (await post(request, 'board', {})).json()).season).toBe(2);
+  const after = Date.parse('2099-01-01T00:00:00Z') + 1000, r = await post(request, 'score', { season: SEASON, player: randomUUID(), name: 'Late', score: 5, gems: 0, chain: 0, run: signed(Date.now() - after) });
+  expect(r.status()).toBe(409); expect((await r.json()).error).toContain(`Season ${SEASON - 1} is over`);
+  expect((await (await post(request, 'board', {})).json()).season).toBe(SEASON - 1);
 });
 
 test('a new season opens by honouring the last champion, once', async ({ page }) => {
-  await page.addInitScript("localStorage.setItem('longtail-best-2', '123456')");
+  await page.addInitScript(`localStorage.setItem('longtail-best-${SEASON - 1}', '123456')`);
   await boards(page, [{ ...row('Juniper', 5000, 20), crown: true }, row('Otto', 900, 9, true)], 2);
   const errors = await open(page);
   await expect(page.locator('#finale-name')).toHaveText('Juniper'); await expect(page.locator('#finale-title')).toHaveText('Season 1 champion');
@@ -262,7 +263,7 @@ test('a new season opens by honouring the last champion, once', async ({ page })
 test('the champion is told so, and a newcomer is not interrupted', async ({ page }) => {
   await page.route('**/api/board', r => r.fulfill({ json: { daily: { rows: [], rank: null }, endless: { rows: [], rank: null }, season: 2, ends: null, last: { ...LAST, podium: [{ ...LAST.podium[0], me: true }] } } }));
   const errors = await open(page); await expect(page.locator('#leaders')).toBeVisible(); await expect(page.locator('#finale')).toBeHidden();
-  await page.evaluate("localStorage.clear(); localStorage.setItem('longtail-best-2', '345678')"); await page.reload({ waitUntil: 'domcontentloaded' });
+  await page.evaluate(`localStorage.clear(); localStorage.setItem('longtail-best-${SEASON - 1}', '345678')`); await page.reload({ waitUntil: 'domcontentloaded' });
   await expect(page.locator('#finale-title')).toHaveText("You're the Season 1 champion!", { timeout: 60000 }); await expect(page.locator('#finale-note')).toContainText('Your dragon wears the crown');
   expect(errors).toEqual([]);
 });

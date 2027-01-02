@@ -14,7 +14,7 @@ const bad = (error, status = 400) => json({ error }, status);
 const enc = new TextEncoder();
 const hex = b => [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join('');
 // Raise with SEASON in web/board.js when a change to the rules makes old scores unfair.
-const SEASON = 3;
+const SEASON = 4;
 // What players see. SEASON 1 was the game's first hour, before anyone was told about seasons.
 const SHOWN = SEASON - 1;
 const TOP = 10, MAX_AGE = 2 * 3600e3;
