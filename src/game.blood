@@ -674,9 +674,9 @@ fn strike(mut g: Game, i: u64) {
         g.ents[i].kind = E_NONE
         gain(mut g, 40.0)
         emit(mut g, EV_SMASH, 0.0)
-        puff(mut g, ex, ey, e.z, 46, 19.0, rnd(mut g), 0.3, 0.7)
-        g.shake = maxf(g.shake, 0.5)
-        g.flash = maxf(g.flash, 0.25)
+        // Small and quick: the next thorn has to be seen through it.
+        puff(mut g, ex, ey, e.z, 14, 19.0, rnd(mut g), 0.3, 0.34)
+        g.shake = maxf(g.shake, 0.15)
         return
     }
     if g.inv > 0.0 || g.state != PLAY { return }
@@ -856,7 +856,7 @@ fn step(mut g: Game, k: Input) {
         g.spin = 1.0
         g.flash = 0.6
         emit(mut g, EV_SURGE, 0.0)
-        puff(mut g, g.px, g.py, g.dist, 60, 16.0, 0.12, 0.5, 0.6)
+        puff(mut g, g.px, g.py, g.dist, 24, 16.0, 0.12, 0.5, 0.4)
     }
     if g.surge > 0.0 {
         g.surge = maxf(g.surge - dt, 0.0)
@@ -966,7 +966,7 @@ fn step(mut g: Game, k: Input) {
             g.flash = 0.35
             g.slow = 0.7
             emit(mut g, EV_SLAIN, 1000.0 * minf(1.0 + (g.combo / 12).to_f32(), 9.0))
-            for w in 0..5 { puff(mut g, e.x, e.y, e.z + w.to_f32() * 2.0, 26, 26.0, w.to_f32() * 0.2, 0.2, 0.55) }
+            for w in 0..5 { puff(mut g, e.x, e.y, e.z + w.to_f32() * 2.0, 18, 30.0, w.to_f32() * 0.2, 0.2, 0.36) }
             // Its body falls apart.
             for m in 0..NENT { if g.ents[m].kind == E_COIL { g.ents[m].kind = E_NONE } }
         }
