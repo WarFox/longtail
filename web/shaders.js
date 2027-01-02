@@ -187,9 +187,9 @@ float h1(float x){return fract(sin(x*91.7)*4358.5);}
 void main(){
   vec2 q=uv-.5;float r=dot(q,q);float ab=(.003+.016*fx.x*(1.-calm)+.02*fx.z*(1.-calm))*r*4.;
   vec3 c=vec3(texture(s,uv-q*ab).r,texture(s,uv).g,texture(s,uv+q*ab).b);
-  if(glow>.5)c+=texture(b,uv).rgb*(.34+.3*fx.x);
+  if(glow>.5)c+=texture(b,uv).rgb*(.34+.06*fx.x);
   vec2 k=q*asp;float a=atan(k.y,k.x)*9.;float i=floor(a*3.);float ln=smoothstep(.5,.0,abs(fract(a*3.)-.5))*step(.72,h1(i+floor(fx.w*14.)));
-  c+=ln*smoothstep(.09,.5,r*2.)*fx.x*.5*(1.-calm);
+  c+=ln*smoothstep(.09,.5,r*2.)*fx.x*.28*(1.-calm);
   c=mix(c,vec3(dot(c,vec3(.3,.6,.1)))*vec3(1.1,.35,.5),fx.z*.55*smoothstep(.02,.4,r));
   c+=fx.y*.5;
   c*=1.-r*.38;

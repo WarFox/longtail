@@ -103,15 +103,21 @@ test('quality drops until play is smooth, and recovers on a phone capped at 30 f
 
 test('the daily flight keeps its own best and board, and carries on as a daily flight', async ({ page }) => {
   const errors = await open(page);
+  await expect(page.locator('#daily-note')).toHaveText('Today only, not for the season');
   await page.tap('#daily'); await expect(page.locator('#pop')).toContainText(/daily flight/i);
   await page.evaluate('for (let i = 0; i < 90; i++) longtail.step(1 / 60, 1)');
   await page.reload({ waitUntil: 'domcontentloaded' }); await page.waitForFunction('window.longtail'); await page.evaluate('longtail.manual = true');
   await expect(page.locator('#play')).toContainText('Carry on from', { timeout: 60000 }); await page.tap('#play');
   await crash(page); await expect(page.locator('#verdict')).toContainText('Daily flight');
   await expect(page.locator('#tab-daily')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('#daily-rule')).toBeVisible();
+  await page.evaluate("navigator.share = d => { window.shared = d; return Promise.resolve(); }");
+  await page.tap('#share'); const shared = await page.evaluate('window.shared');
+  expect(shared.text).toMatch(/^Longtail daily, \d+ \w+: [\d,]+\. .*Beat me!$/); expect(new URL(shared.url).searchParams.get('day')).toBe(String(Math.floor(Date.now() / 864e5)));
   await page.screenshot({ path: 'test-results/daily.png' });
+  await page.tap('#tab-endless'); await expect(page.locator('#daily-rule')).toBeHidden();
   await page.reload({ waitUntil: 'domcontentloaded' });
-  await expect(page.locator('#daily-note')).toContainText('your best', { timeout: 60000 });
+  await expect(page.locator('#daily-note')).toContainText(/^Best today [\d,]+\. Not for the season$/, { timeout: 60000 });
   await expect(page.locator('#play')).toHaveText('Fly');
   expect(errors).toEqual([]);
 });
